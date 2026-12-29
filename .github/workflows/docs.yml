@@ -35,9 +35,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: Deploy latest (main branch)
+      # "latest" is an alias of the newest release, so main needs a version name of its own
+      - name: Deploy dev (main branch)
         if: github.event_name == 'push'
-        run: uv run mike deploy --push latest
+        run: uv run mike deploy --push dev
 
       - name: Deploy release
         if: github.event_name == 'release'
