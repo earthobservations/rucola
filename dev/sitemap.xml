@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+      <url>
+        <loc>https://earthobservations.github.io/rucola/dev/</loc>
+      </url>
+      <url>
+        <loc>https://earthobservations.github.io/rucola/dev/api/normalization/</loc>
+      </url>
+      <url>
+        <loc>https://earthobservations.github.io/rucola/dev/api/preprocessing/</loc>
+      </url>
+      <url>
+        <loc>https://earthobservations.github.io/rucola/dev/api/results/</loc>
+      </url>
+      <url>
+        <loc>https://earthobservations.github.io/rucola/dev/api/rucola/</loc>
+      </url>
+      <url>
+        <loc>https://earthobservations.github.io/rucola/dev/api/tests/</loc>
+      </url>
+      <url>
+        <loc>https://earthobservations.github.io/rucola/dev/changelog/</loc>
+      </url>
+      <url>
+        <loc>https://earthobservations.github.io/rucola/dev/contributing/</loc>
+      </url>
+      <url>
+        <loc>https://earthobservations.github.io/rucola/dev/guide/algorithm/</loc>
+      </url>
+      <url>
+        <loc>https://earthobservations.github.io/rucola/dev/guide/normalization/</loc>
+      </url>
+      <url>
+        <loc>https://earthobservations.github.io/rucola/dev/guide/quickstart/</loc>
+      </url>
+</urlset>
