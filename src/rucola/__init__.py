@@ -188,7 +188,7 @@ class Rucola:
     ----------
     González-Rouco et al. (2001), J. Climate 14(5):964–978.
         https://doi.org/10.1175/1520-0442(2001)014<0964:QCAHOP>2.0.CO;2
-    Alexandersson (1986), Int. J. Climatol. 6(6):661–675.
+    Alexandersson (1986), J. Climatol. 6(6):661–675.
     Alexandersson & Moberg (1997), Int. J. Climatol. 17(1):25–34.
     Hanssen-Bauer & Førland (1994), J. Climate 7(7):1001–1013.
 
@@ -255,12 +255,13 @@ class Rucola:
         """
         try:
             import duckdb  # noqa: PLC0415
+            import pyarrow  # noqa: F401, ICN001, PLC0415  # needed by DuckDB's .pl()
         except ImportError as e:
-            msg = "DuckDB is required for from_duckdb(). Install it with: pip install rucola[duckdb]"
+            msg = "DuckDB and PyArrow are required for from_duckdb(). Install them with: pip install rucola[duckdb]"
             raise ImportError(msg) from e
         with duckdb.connect(str(path), read_only=True) as con:
-            stations = con.execute(f"SELECT * FROM {stations_table}").pl() if stations_table else None  # noqa: S608
-            values = con.execute(f"SELECT * FROM {values_table}").pl()  # noqa: S608
+            stations = con.sql(f"SELECT * FROM {stations_table}").pl() if stations_table else None  # noqa: S608
+            values = con.sql(f"SELECT * FROM {values_table}").pl()  # noqa: S608
         return cls._cast(values, stations, parameter=parameter)
 
     @classmethod

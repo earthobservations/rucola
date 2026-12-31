@@ -5,7 +5,8 @@ from __future__ import annotations
 import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from statistics import NormalDist as _NormalDist
+from functools import lru_cache
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -109,61 +110,95 @@ _T_CRIT: dict[float, dict[int, float]] = {
     },
 }
 
-# ── SNHT critical values (Alexandersson & Moberg 1997, Table A1) ─────────────
+# ── SNHT critical values ─────────────────────────────────────────────────────
+# Simulated values of Khaliq & Ouarda (2007), Int. J. Climatol. 27:681-687,
+# doi:10.1002/joc.1438.  Cited via the R package `climtrends` (data set
+# SNHT.Critical.Values; archived from CRAN in 2018), not taken from the paper
+# itself.  They refer to a statistic standardised with
+# the sample standard deviation (divide by n-1).  SNHTTest divides by n, which
+# makes its statistic larger by exactly n/(n-1), so _snht_crit rescales them.
+# benchmarks/critical_values.py checks the rescaled values by simulation.
 _SNHT_CRIT: dict[float, dict[int, float]] = {
     0.05: {
-        10: 8.45,
-        20: 9.56,
-        30: 9.83,
-        40: 10.00,
-        50: 10.07,
-        60: 10.13,
-        70: 10.18,
-        80: 10.20,
-        90: 10.23,
-        100: 10.25,
-        150: 10.35,
-        200: 10.40,
-        300: 10.45,
-        400: 10.48,
-        500: 10.50,
-        1000: 10.57,
+        10: 5.637,
+        12: 6.068,
+        14: 6.402,
+        16: 6.674,
+        18: 6.899,
+        20: 7.089,
+        24: 7.400,
+        30: 7.747,
+        36: 8.009,
+        40: 8.151,
+        50: 8.432,
+        60: 8.647,
+        70: 8.814,
+        80: 8.951,
+        90: 9.067,
+        100: 9.167,
+        125: 9.365,
+        150: 9.519,
+        200: 9.741,
+        250: 9.898,
+        300: 10.020,
+        400: 10.202,
+        500: 10.330,
+        750: 10.547,
+        1000: 10.692,
     },
     0.01: {
-        10: 11.37,
-        20: 12.26,
-        30: 12.55,
-        40: 12.70,
-        50: 12.80,
-        60: 12.87,
-        70: 12.92,
-        80: 12.96,
-        90: 12.99,
-        100: 13.01,
-        150: 13.11,
-        200: 13.17,
-        300: 13.24,
-        400: 13.28,
-        500: 13.30,
-        1000: 13.39,
+        10: 6.769,
+        12: 7.459,
+        14: 8.001,
+        16: 8.440,
+        18: 8.807,
+        20: 9.113,
+        24: 9.609,
+        30: 10.153,
+        36: 10.552,
+        40: 10.771,
+        50: 11.193,
+        60: 11.498,
+        70: 11.737,
+        80: 11.928,
+        90: 12.089,
+        100: 12.228,
+        125: 12.488,
+        150: 12.694,
+        200: 12.982,
+        250: 13.175,
+        300: 13.326,
+        400: 13.542,
+        500: 13.690,
+        750: 13.947,
+        1000: 14.105,
     },
     0.10: {
-        10: 6.55,
-        20: 7.65,
-        30: 7.94,
-        40: 8.10,
-        50: 8.17,
-        60: 8.22,
-        70: 8.26,
-        80: 8.28,
-        90: 8.30,
-        100: 8.31,
-        150: 8.37,
-        200: 8.40,
-        300: 8.44,
-        400: 8.46,
-        500: 8.47,
-        1000: 8.51,
+        10: 4.964,
+        12: 5.288,
+        14: 5.540,
+        16: 5.749,
+        18: 5.922,
+        20: 6.070,
+        24: 6.315,
+        30: 6.592,
+        36: 6.803,
+        40: 6.921,
+        50: 7.154,
+        60: 7.333,
+        70: 7.475,
+        80: 7.591,
+        90: 7.692,
+        100: 7.778,
+        125: 7.952,
+        150: 8.086,
+        200: 8.286,
+        250: 8.429,
+        300: 8.540,
+        400: 8.706,
+        500: 8.828,
+        750: 9.033,
+        1000: 9.168,
     },
 }
 
@@ -188,6 +223,101 @@ def _interpolate_crit(table: dict[int, float], n: int) -> float:
             t0, t1 = table[ns[i]], table[ns[i + 1]]
             return t0 + (t1 - t0) * (n - ns[i]) / (ns[i + 1] - ns[i])
     return table[ns[-1]]
+
+
+def _snht_crit(n: int, alpha: float) -> float:
+    """Return the SNHT critical value on the scale of SNHTTest's statistic."""
+    table = _SNHT_CRIT[alpha]
+    n = max(n, min(table))
+    return _interpolate_crit(table, n) * n / (n - 1)
+
+
+# ── Critical values for a maximum over step positions ────────────────────────
+# Used by WorsleyTest and EasterlingPetersonTest.  Both statistics are
+# increasing functions of max_k |r_k|, where r_k is the correlation between the
+# (mean- or trend-adjusted) series and the adjusted step at split k.  For
+# independent Gaussian noise the normalised series is uniform on a unit sphere
+# of dimension df + 1.  P(max_k |r_k| > r) is P(|r_1| > r) plus, for each
+# further split, the probability of newly exceeding r there.  Two estimates of
+# that term are used, whichever is smaller:
+#
+# 1. Worsley (1982), Biometrika 69:297-302 (improved Bonferroni, an upper
+#    bound): P(|r_{k+1}| > r, |r_k| <= r).  With phi the angle between the two
+#    steps and F(x) = int_0^x (1 - r^2 / cos^2 u)^((df - 1) / 2) du this is
+#    (2 / pi) * [F(phi / 2) + F(pi / 2 - phi / 2) - F(pi / 2)].
+# 2. Siegmund's correction for discrete time, which matters for long series
+#    because the bound counts repeated crossings:
+#    f(r) * r * (1 - rho) * nu(t * sqrt(2 * (1 - rho))), where f is the density
+#    of |r_k|, rho = cos(phi), t the t-statistic belonging to r, and nu the
+#    approximation of Siegmund & Yakir (2007), The Statistics of Gene Mapping.
+#    This term, and taking the smaller of the two, was checked only by
+#    simulation, not against the book.
+#
+# Estimate 2 is only used above _SMALL_DF degrees of freedom; below that the
+# bound alone is close to exact.  benchmarks/critical_values.py checks the
+# resulting false-positive rates by simulation.
+_QUADRATURE_STEPS = 512
+_BISECTION_STEPS = 50
+_SMALL_DF = 10
+
+
+def _siegmund_nu(x: float) -> float:
+    half_cdf = math.erf(x / (2 * math.sqrt(2))) / 2  # Phi(x / 2) - 1 / 2
+    density = math.exp(-x * x / 8) / math.sqrt(2 * math.pi)  # phi(x / 2)
+    return (2 / x) * half_cdf / ((x / 2) * (half_cdf + 0.5) + density)
+
+
+def _exceedance_probability(r: float, cosines: tuple[float, ...], df: int) -> float:
+    """Approximate P(max_k |r_k| > r) for the steps described by *cosines*."""
+    support = math.acos(r)  # the integrand of F vanishes beyond this angle
+    width = support / _QUADRATURE_STEPS
+    cumulative = [0.0]
+    for i in range(_QUADRATURE_STEPS):
+        c = math.cos((i + 0.5) * width)
+        cumulative.append(cumulative[-1] + max(0.0, 1.0 - (r / c) ** 2) ** ((df - 1) / 2) * width)
+
+    def integral(x: float) -> float:
+        if x >= support:
+            return cumulative[-1]
+        i = min(int(x / width), _QUADRATURE_STEPS - 1)
+        return cumulative[i] + (cumulative[i + 1] - cumulative[i]) * (x / width - i)
+
+    density = t_value = 0.0
+    if df > _SMALL_DF:
+        norm = math.exp(math.lgamma((df + 1) / 2) - math.lgamma(df / 2)) / math.sqrt(math.pi)
+        density = 2 * norm * (1.0 - r * r) ** ((df - 2) / 2)
+        t_value = r * math.sqrt(df / (1.0 - r * r))
+
+    total = 2 / math.pi * cumulative[-1]  # P(|r_1| > r)
+    for cosine in cosines:
+        rho = min(1.0, abs(cosine))
+        half = math.acos(rho) / 2
+        term = 2 / math.pi * (integral(half) + integral(math.pi / 2 - half) - cumulative[-1])
+        x = t_value * math.sqrt(2 * (1.0 - rho))
+        if x > 0:
+            term = min(term, density * r * (1.0 - rho) * _siegmund_nu(x))
+        total += term
+    return total
+
+
+@lru_cache(maxsize=256)  # many series share the same years
+def _max_t_crit(cosines: tuple[float, ...], df: int, alpha: float) -> float:
+    """Critical value of max_k |t_k|, each t_k having *df* degrees of freedom.
+
+    *cosines* holds the correlation between each pair of neighbouring steps.
+    """
+    if not alpha > 0:  # also rejects nan
+        msg = f"alpha must be positive, got {alpha}"
+        raise ValueError(msg)
+    low, high = 0.0, 1.0
+    for _ in range(_BISECTION_STEPS):
+        mid = (low + high) / 2
+        if _exceedance_probability(mid, cosines, df) > alpha:
+            low = mid
+        else:
+            high = mid
+    r = min(high, 1.0 - _NEAR_ZERO)
+    return r * math.sqrt(df / (1.0 - r * r))
 
 
 @dataclass
@@ -294,15 +424,16 @@ class SNHTTest(HomogenizationTest):
     r"""Standard Normal Homogeneity Test (Alexandersson 1986).
 
     Scans every candidate split *m* and maximises a likelihood-ratio statistic
-    over the standardised series $z_i = (q_i - \bar{q}) / \hat{\sigma}$:
+    over the standardised series $z_i = (q_i - \bar{q}) / \hat{\sigma}$,
+    where $\hat{\sigma}$ is the standard deviation with divisor $n$:
 
     $$T_0 = \max_{1 \le m < n} \left[\, m\, \bar{z}_1^{\,2}
         + (n - m)\, \bar{z}_2^{\,2} \,\right]$$
 
     where $\bar{z}_1 = \tfrac{1}{m}\sum_{i=1}^{m} z_i$ and
     $\bar{z}_2 = \tfrac{1}{n-m}\sum_{i=m+1}^{n} z_i$ are the segment means.
-    Uses tabulated critical values from Alexandersson & Moberg (1997) at
-    alpha ∈ {0.01, 0.05, 0.10}.
+    Uses the simulated critical values of Khaliq & Ouarda (2007), rescaled by
+    $n / (n - 1)$ to match the divisor above, at alpha ∈ {0.01, 0.05, 0.10}.
     """
 
     def __init__(
@@ -328,7 +459,7 @@ class SNHTTest(HomogenizationTest):
         n = len(rows)
         seg_start = rows[0][1] if rows else (int(years[0]) if len(years) > 0 else 0)
         seg_end = rows[-1][1] if rows else (int(years[-1]) if len(years) > 0 else 0)
-        crit = _interpolate_crit(_SNHT_CRIT[self.alpha], max(n, 10))
+        crit = _snht_crit(n, self.alpha)
 
         null = TestResult(
             test_name=self.name,
@@ -516,10 +647,12 @@ class PettittTest(HomogenizationTest):
         u_vals: list[float] = []
         u = 0.0
         for t in range(1, n):
-            # incremental update: U_t = U_{t-1} + Σ_{j=t}^{n-1} sgn(x_j − x_{t-1})
+            # incremental update: U_t = U_{t-1} + Σ_{j=0}^{n-1} sgn(x_j − x_{t-1}).
+            # Summing over all j adds the pairs with later values and removes the
+            # pairs with earlier values that U_{t-1} still counted.
             x_new = q_vals[t - 1]
-            for j in range(t, n):
-                diff = q_vals[j] - x_new
+            for x_j in q_vals:
+                diff = x_j - x_new
                 u += 1.0 if diff > 0 else (-1.0 if diff < 0 else 0.0)
             u_vals.append(u)
 
@@ -541,17 +674,6 @@ class PettittTest(HomogenizationTest):
         )
 
 
-def _worsley_crit(n: int, alpha: float) -> float:
-    """Approximate critical value for the Worsley test via Bonferroni correction.
-
-    P(W_n > c) ≈ 2(n−1)(1−Φ(c)), so c = Φ⁻¹(1 − α / (2(n−1))).
-    """
-    if n <= 2:  # noqa: PLR2004
-        return float("inf")
-    p = 1.0 - alpha / (2.0 * (n - 1))
-    return _NormalDist().inv_cdf(p)
-
-
 class WorsleyTest(HomogenizationTest):
     r"""Worsley likelihood ratio test (Worsley 1979).
 
@@ -562,8 +684,10 @@ class WorsleyTest(HomogenizationTest):
         \cdot \frac{\bar{q}_{1:k} - \bar{q}_{k+1:n}}{s_p} \right|$$
 
     where $s_p$ is the pooled standard deviation of the two segments.
-    Critical values are computed analytically via the Bonferroni approximation
-    $c = \Phi^{-1}\!\bigl(1 - \alpha / (2(n-1))\bigr)$ and support any
+    Each term is a t-statistic with $n-2$ degrees of freedom.  Critical values
+    are computed from the improved Bonferroni bound of Worsley (1982), which
+    accounts for the correlation between neighbouring splits, tightened for
+    long series with Siegmund's discrete-time correction.  They support any
     $\alpha > 0$.
     """
 
@@ -578,7 +702,10 @@ class WorsleyTest(HomogenizationTest):
         n = len(rows)
         seg_start = rows[0][1] if rows else (int(years[0]) if len(years) > 0 else 0)
         seg_end = rows[-1][1] if rows else (int(years[-1]) if len(years) > 0 else 0)
-        crit = _worsley_crit(n, self.alpha) if n >= _MIN_YEARS else 0.0
+        crit = 0.0
+        if n >= _MIN_YEARS:
+            cosines = tuple(math.sqrt(k * (n - k - 1) / ((k + 1) * (n - k))) for k in range(1, n - 1))
+            crit = _max_t_crit(cosines, n - 2, self.alpha)
 
         null = TestResult(
             test_name=self.name,
@@ -652,8 +779,10 @@ class EasterlingPetersonTest(HomogenizationTest):
 
     Unlike mean-shift tests, the linear trend term $b$ prevents a real trend
     from being mistaken for a break — useful for temperature series.
-    Critical values use the same Bonferroni normal approximation as
-    [`WorsleyTest`][rucola.WorsleyTest].
+    Each $t_k(c)$ has $n-3$ degrees of freedom.  Critical values use the same
+    approximation as [`WorsleyTest`][rucola.WorsleyTest], with the
+    correlation between neighbouring steps taken after removing the trend, and
+    support any $\alpha > 0$.
     """
 
     @property
@@ -667,7 +796,7 @@ class EasterlingPetersonTest(HomogenizationTest):
         n = len(rows)
         seg_start = rows[0][1] if rows else (int(years[0]) if len(years) > 0 else 0)
         seg_end = rows[-1][1] if rows else (int(years[-1]) if len(years) > 0 else 0)
-        crit = _worsley_crit(n, self.alpha) if n >= _MIN_YEARS else 0.0
+        crit = 0.0  # depends on the years, computed below
 
         null = TestResult(
             test_name=self.name,
@@ -706,6 +835,8 @@ class EasterlingPetersonTest(HomogenizationTest):
         s_zy: float = sum(q_vals[1:])
 
         t_stats: list[float] = []
+        # (post-break length, its time sum, squared norm) of each trend-adjusted step
+        steps: list[tuple[float, float, float]] = []
         for k in range(n - 1):
             if k > 0:
                 s_z -= 1
@@ -713,6 +844,7 @@ class EasterlingPetersonTest(HomogenizationTest):
                 s_zy -= q_vals[k]
 
             denom_c = s_z - s_z * s_z / n - s_tz * s_tz / s_tt
+            steps.append((s_z, s_tz, denom_c))
             if denom_c < _NEAR_ZERO:
                 t_stats.append(0.0)
                 continue
@@ -732,6 +864,13 @@ class EasterlingPetersonTest(HomogenizationTest):
 
         if not t_stats:
             return null
+
+        cosines = tuple(
+            (m_b - m_a * m_b / n - t_a * t_b / s_tt) / math.sqrt(d_a * d_b)
+            for (m_a, t_a, d_a), (m_b, t_b, d_b) in pairwise(steps)
+            if d_a >= _NEAR_ZERO and d_b >= _NEAR_ZERO
+        )
+        crit = _max_t_crit(cosines, n - 3, self.alpha)
 
         t_max = max(t_stats)
         k_opt = t_stats.index(t_max)
@@ -779,6 +918,17 @@ class StarsTest(HomogenizationTest):
     shifts are confirmed, the one with the largest t-statistic is returned as
     the primary break year.
 
+    !!! warning "``alpha`` is not the false-positive rate of the test"
+        As in Rodionov (2004), ``alpha`` sets the threshold $\delta$ that each
+        single year is compared with.  Nothing corrects for the number of years
+        scanned, so the chance of reporting at least one shift in a
+        homogeneous series grows with its length.  Simulated with independent
+        Gaussian noise, ``alpha=0.05`` and ``l=10``,
+        it is about 0.01 for 20 years, 0.11 for 50, 0.15 for 100 and 0.17 for
+        150 years (``benchmarks/critical_values.py``).  Use a smaller
+        ``alpha``, a larger ``min_relative_signal`` or a consensus with other
+        tests if this matters.
+
     Parameters
     ----------
     l :
@@ -786,7 +936,8 @@ class StarsTest(HomogenizationTest):
         confirmation window.  Sets $\nu = 2(l-1)$ degrees of freedom
         for the t-test.  Typical values for annual climate data: 10–15.
     alpha :
-        Significance level for the t-test.  Supported: ``{0.01, 0.05, 0.10}``.
+        Significance level of the per-year threshold, not of the whole series
+        (see the warning above).  Supported: ``{0.01, 0.05, 0.10}``.
     min_years_from_end :
         Inherited edge-effect guard (default: 5).
     min_relative_signal :
