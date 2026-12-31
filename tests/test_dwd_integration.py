@@ -3,8 +3,9 @@
 Locked expected values from a verified run on 2026-12-31. Update if DWD substantially
 revises historical records or the procedure changes.
 
-The values changed from the 2026-06-17 run because the SNHT critical values were
-corrected: the old ones were too high, so SNHT (the default test) missed breaks.
+The values changed from the 2026-06-17 run for two reasons: the SNHT critical values
+were corrected (the old ones were too high, so SNHT, the default test, missed breaks),
+and neighbors whose records start, end or have gaps create far fewer false breaks.
 """
 
 from __future__ import annotations
@@ -44,15 +45,15 @@ _PRECIPITATION = _Scenario(
     mode="ratio",
     n_stations=380,
     expected_groups={
-        "H4": 239,  # homogeneous (includes stations always found clean)
-        "HC4": 49,  # corrected once at step 4
-        "HC5": 14,  # corrected at step 5
+        "H4": 244,  # homogeneous (includes stations always found clean)
+        "HC4": 47,  # corrected once at step 4
+        "HC5": 12,  # corrected at step 5
         "HCC6": 7,  # corrected twice
-        "ICC6": 2,  # still inhomogeneous after two corrections
+        "ICC6": 1,  # still inhomogeneous after two corrections
         "INSUFFICIENT_DATA": 69,
         "UNTESTABLE": 0,
     },
-    expected_corrections=218,
+    expected_corrections=185,
     min_factor=0.5,  # multiplicative; < 0.5 or > 2.0 is physically implausible
     max_factor=2.0,
 )
@@ -62,15 +63,15 @@ _TEMPERATURE = _Scenario(
     mode="difference",
     n_stations=58,
     expected_groups={
-        "H4": 3,
-        "HC4": 6,
-        "HC5": 1,
-        "HCC6": 17,  # many 150-year temperature records have two breaks
-        "ICC6": 24,  # step 6c flags many as still inhomogeneous (residual breaks)
+        "H4": 19,
+        "HC4": 14,
+        "HC5": 3,
+        "HCC6": 13,  # corrected twice
+        "ICC6": 2,  # still inhomogeneous after two corrections
         "INSUFFICIENT_DATA": 7,
         "UNTESTABLE": 0,
     },
-    expected_corrections=155,
+    expected_corrections=80,
     min_factor=-10.0,  # additive °C offset; ±10°C is the physical plausibility bound
     max_factor=10.0,
 )

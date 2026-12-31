@@ -269,7 +269,7 @@ def _(
             mo.stat(str(_n_homogeneous), label="🟢 Homogeneous", caption="H*", bordered=True),
             mo.stat(str(_n_corrected), label="🔵 Corrected", caption="HC* / HCC*", bordered=True),
             mo.stat(str(_n_inhomogeneous), label="🔴 Inhomogeneous", caption="IC* / ICC*", bordered=True),
-            mo.stat(str(_n_skipped), label="⚪ Skipped", caption="missing / no neighbors", bordered=True),
+            mo.stat(str(_n_skipped), label="⚪ Not classified", caption="too short / untestable", bordered=True),
             mo.stat(str(_n_corrections), label="Corrections", caption="applied during detection", bordered=True),
         ],
         justify="start",
@@ -291,7 +291,7 @@ def _(detection, mo):
             "Review the detected breaks below before applying corrections. "
             "The **group** column shows the final classification: "
             "`H*` = homogeneous, `HC*`/`HCC*` = corrected, `IC*`/`ICC*` = still inhomogeneous, "
-            "`INSUFFICIENT_DATA` = too short, `UNTESTABLE` = no neighbors found."
+            "`INSUFFICIENT_DATA` = too short, `UNTESTABLE` = could not be tested (too few neighbors or overlap)."
         ),
         kind="info",
     )
@@ -306,7 +306,7 @@ def _(detection, pl):
         "🟢 Homogeneous": "#2ca02c",
         "🔵 Corrected": "#1f77b4",
         "🔴 Inhomogeneous": "#d62728",
-        "⚪ Skipped": "#9e9e9e",
+        "⚪ Not classified": "#9e9e9e",
     }
 
     def category_for(g: str) -> str:
@@ -316,7 +316,7 @@ def _(detection, pl):
             return "🟢 Homogeneous"
         if g.startswith("IC"):
             return "🔴 Inhomogeneous"
-        return "⚪ Skipped"
+        return "⚪ Not classified"
 
     _summary_categorised = detection.summary.with_columns(
         pl.col("group").map_elements(category_for, return_dtype=pl.String).alias("category"),
@@ -377,7 +377,7 @@ def _(detection, station_histories):
 @app.cell
 def _(mo):
     group_picker = mo.ui.radio(
-        options=["All", "🔴 Inhomogeneous (IC*)", "🔵 Corrected (HC*)", "🟢 Homogeneous (H*)", "⚪ Skipped"],
+        options=["All", "🔴 Inhomogeneous (IC*)", "🔵 Corrected (HC*)", "🟢 Homogeneous (H*)", "⚪ Not classified"],
         value="All",
         label="Filter by group",
         inline=True,
@@ -407,7 +407,7 @@ def _(detection, group_picker, history_matches, mo):
             return g.startswith("HC")
         if "Homogeneous" in sel:
             return g.startswith("H") and not g.startswith("HC")
-        if "Skipped" in sel:
+        if "Not classified" in sel:
             return g in ("INSUFFICIENT_DATA", "UNTESTABLE")
         return True
 
@@ -1012,7 +1012,7 @@ def _(chart_station_picker, mo, parameter_picker, pl, result, show_trendlines):
 
         _no_corr_reason = {
             "INSUFFICIENT_DATA": "insufficient data for testing",
-            "UNTESTABLE": "no reference neighbors found",
+            "UNTESTABLE": "could not be tested (too few neighbors or overlap)",
         }.get(_sr.group, "no corrections applied")
         _subtitle = (
             [f"{len(_valid_corrections)} correction(s) applied"]

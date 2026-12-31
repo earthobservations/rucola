@@ -32,16 +32,55 @@ $$Q_t = \frac{P_t^{(i)} / \bar{P}^{(i)}}{G_t}$$
 
 where $P_t^{(i)}$ is the candidate value, $\bar{P}^{(i)}$ is the candidate's
 own mean, and $G_t$ is the correlation-weighted mean of reference stations,
-each likewise normalized by their long-term mean:
+each likewise normalized by their long-term mean (over the reference stations
+that have a value in year $t$):
 
 $$G_t = \frac{\sum_j r_j^2 \cdot P_t^{(j)} / \bar{P}^{(j)}}{\sum_j r_j^2}$$
 
 **Difference mode** (additive, for temperature):
 
-$$Q_t = T_t^{(i)} - G_t, \quad G_t = \frac{\sum_j r_j^2 \cdot T_t^{(j)}}{\sum_j r_j^2}$$
+$$Q_t = T_t^{(i)} - G_t, \quad
+G_t = L + \frac{\sum_j r_j^2 \cdot (T_t^{(j)} - \bar{T}^{(j)})}{\sum_j r_j^2}, \quad
+L = \frac{\sum_{\text{all } j} r_j^2 \cdot \bar{T}^{(j)}}{\sum_{\text{all } j} r_j^2}$$
+
+where $\bar{T}^{(j)}$ is the mean of reference station $j$ and $L$ is a constant,
+so that a warm or cold station does not shift the reference in the years it
+has data. If all reference stations cover the same years, $G_t$ is simply the
+weighted mean of their values.
 
 In both cases weights are $r_j^2$ — the squared Pearson correlation between
 the candidate and each reference station over the overlapping record.
+
+### Reference stations with records of different length
+
+A mean over 1950–1980 and one over 1990–2020 are not comparable: with a trend in
+the climate, normalizing each station by its own mean would leave a step in the
+reference wherever a station starts, ends or has a gap. So if the reference
+stations cover different years, their means $\bar{T}^{(j)}$ or $\bar{P}^{(j)}$
+are first adjusted: they are chosen together such that, over its own years, each
+station's anomaly averages the same as the reference's (difference mode:
+$\sum_{t \in j} (a_t^{(j)} - A_t) = 0$; ratio mode:
+$\sum_{t \in j} a_t^{(j)} = \sum_{t \in j} A_t$, where $a^{(j)}$ is the
+station's anomaly and $A$ their weighted mean in year $t$). This is a small
+linear system. No year common to all stations is needed, only records that
+overlap in a chain. Groups of stations without any year in common cannot be
+compared, and a step between them can remain.
+
+**Limit: short overlaps.** The levels are estimated from the years the records
+share. With few such years they are poorly determined, and their noise becomes a
+step in the reference, which can then be detected as a break in a homogeneous
+station. In simulations where two reference stations end and three others start
+around the same time, this happened in about half of the cases with 1 shared
+year, a quarter to a third with 3, about 10 % with 10 and about 5 % with 20.
+Without a trend in the climate this can be worse than normalizing each station
+by its own mean (or, in difference mode, than averaging raw values from stations
+with similar mean levels). In ratio mode it can therefore be worse than in
+rucola 0.1.0. Neither `min_overlap_years` nor `min_neighbors` guards against
+this: both compare a reference station with the candidate, not with the other
+reference stations.
+
+The adjustment also assumes that the stations share one climate signal. A station
+with a trend of its own still leaves small steps where it starts or ends.
 
 ## Reference station selection
 
@@ -49,7 +88,8 @@ For each candidate station, up to `max_neighbors` reference stations are
 selected from the pool of available stations based on:
 
 1. **Pearson correlation** — only stations with correlation ≥ `min_correlation`
-   (default 0.5) over at least 10 overlapping years are considered
+   (default 0.5) over at least `min_overlap_years` (default 10) overlapping
+   years are considered
 2. **Distance** (optional) — if `max_distance_km` is set, stations beyond that
    radius are excluded before correlation is computed
 3. **Group membership** — each step restricts the pool to certain groups: step 1
@@ -57,6 +97,17 @@ selected from the pool of available stations based on:
    stations, and steps 4 to 6 use only stations classified as homogeneous
    (including those homogeneous after correction); see
    [the six steps](#the-six-steps)
+
+With `correlation_method="raw"` (default, the current procedure) the annual
+values are correlated. A large break or a trend in either series distorts this:
+a good neighbor can be rejected because the candidate has a break.
+`correlation_method="first_difference"` correlates the year-to-year changes
+instead (Peterson & Easterling 1994), in which a break affects only one value.
+A change is only taken between consecutive calendar years, and
+`min_overlap_years` then counts the changes both stations have.
+
+A station is tested only if at least `min_neighbors` (default 1) stations
+qualify.
 
 ## Statistical tests
 
@@ -115,7 +166,7 @@ eligibility as references in subsequent steps.
 | **1** | ALL | ALL | H1, I1 |
 | **2** | ALL | H1 + corrected I1 | H2, I2 |
 | **3** | corrected I2 | H2 + corrected I2 | HC3, IC3 |
-| **4** | H2 + corrected I2 | H2 + HC3 | H4, HC4, I4, IC4 |
+| **4** | ALL | H2 + HC3 | H4, HC4, I4, IC4 |
 | **5** | I4 | H4 + HC4 | HC5, IC5 |
 | **6** | IC4 + IC5 | H4 + HC4 + HC5 | HCC6, ICC6 |
 
@@ -130,8 +181,23 @@ consensus still flags an inhomogeneity, the station is classified `ICC6`
 otherwise `HCC6`. The 6c result is stored as a `DetectionRecord` for
 inspection but is never applied as a correction.
 
-Stations that can never find a reference (isolated stations) are labelled
-**UNTESTABLE**. Stations with fewer non-null years than `min_series_years`, or
+### Stations that cannot be tested
+
+A station cannot be tested at a step if fewer than `min_neighbors` stations in
+the reference pool qualify, or if the Q-series has too few values for a break to
+be found (fewer than twice the test's `min_years_from_end`; with several tests,
+when too few of them could run to reach `run_consensus`). It is then not treated
+as homogeneous: it does not join that step's homogeneous reference stations and
+is labelled **UNTESTABLE**, unless a later step can test it. This also applies to
+a station that was tested earlier, for example against stations that are not
+homogeneous, so it can have corrections; `neighbors_by_step` shows at which
+steps it was tested. At step 6, a station that cannot be tested stays `ICC6`.
+
+`RunConfig(station_ids=[...])` limits which stations are reported. All stations
+are still processed and serve as references, so the results are those of a full
+run.
+
+Stations with fewer non-null years than `min_series_years`, or
 with a consecutive null gap exceeding `max_gap_years`, are labelled
 **INSUFFICIENT_DATA** and skipped entirely.
 
@@ -188,6 +254,7 @@ In both modes the values from the break year onwards are left unchanged.
 ## References
 
 - González-Rouco et al. (2001), *J. Climate* 14(5):964–978. [doi:10.1175/1520-0442(2001)014<0964:QCAHOP>2.0.CO;2](https://doi.org/10.1175/1520-0442(2001)014<0964:QCAHOP>2.0.CO;2)
+- Peterson & Easterling (1994), *Int. J. Climatol.* 14(6):671–679. [doi:10.1002/joc.3370140606](https://doi.org/10.1002/joc.3370140606) — first-difference reference series
 - Hawkins (1977), *Biometrika* 64(2):279–288. [doi:10.1093/biomet/64.2.279](https://doi.org/10.1093/biomet/64.2.279) — edge-effect artefact in changepoint tests
 - Alexandersson (1986), *J. Climatol.* 6(6):661–675. [doi:10.1002/joc.3370060607](https://doi.org/10.1002/joc.3370060607)
 - Alexandersson & Moberg (1997), *Int. J. Climatol.* 17(1):25–34. [doi:10.1002/(SICI)1097-0088(199701)17:1<25::AID-JOC103>3.0.CO;2-J](https://doi.org/10.1002/(SICI)1097-0088(199701)17:1<25::AID-JOC103>3.0.CO;2-J)

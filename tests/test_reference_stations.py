@@ -1,0 +1,525 @@
+"""Tests for choosing and using reference stations."""
+
+from __future__ import annotations
+
+import json
+import random
+from datetime import date
+
+import polars as pl
+import pytest
+
+import rucola
+from rucola._algorithms import (
+    CorrectionMode,
+    CorrelationMethod,
+    NeighborInfo,
+    build_correlation_cache,
+    build_distance_cache,
+    build_reference_series,
+    compute_q_series,
+    select_neighbors,
+)
+from rucola._homogeneity import TestResult
+
+pytestmark = pytest.mark.unit
+
+Series = dict[int, float]
+
+_YEARS = range(1950, 2011)
+_HUMP = range(1968, 1984)  # years in which station Y of the lonely pair is level
+_BREAK_YEAR = 1980
+_MISSING_YEAR = 1977
+_FIRST_COMMON_YEAR = 1953
+_SHARE_MISSING = 0.1
+_HIGH_CORRELATION = 0.7
+_MIN_NEIGHBORS = 4
+_SPY_OVERLAP = 7
+_STEP_3, _STEP_4, _STEP_6A, _STEP_6B = 3, 4, 61, 62  # keys of neighbors_by_step
+
+
+def _rucola(series: dict[str, Series]) -> rucola.Rucola:
+    values = pl.DataFrame(
+        [{"station_id": s, "date": date(y, 1, 1), "value": v} for s, data in series.items() for y, v in data.items()]
+    )
+    stations = pl.DataFrame(
+        {"station_id": list(series), "latitude": [50.0 + i / 100 for i in range(len(series))], "longitude": 10.0}
+    )
+    return rucola.Rucola.from_polars(values, stations)
+
+
+def _wide(series: dict[str, Series], years: list[int] | None = None) -> pl.DataFrame:
+    years = years or sorted({y for data in series.values() for y in data})
+    return pl.DataFrame(
+        {"year": years} | {sid: [data.get(y) for y in years] for sid, data in series.items()}, strict=False
+    )
+
+
+# ── neighbor levels (different record lengths) ──────────────────────────────
+
+
+@pytest.mark.parametrize("cold_years", [range(1980, 2011), range(1950, 1981), [*range(1950, 1970), *range(1990, 2011)]])
+def test_neighbor_with_other_climate_creates_no_breaks(cold_years: range | list[int]) -> None:
+    """A colder neighbor that starts, ends or has a gap leaves homogeneous stations alone."""
+    rng = random.Random(1)
+    regional = {y: rng.gauss(0, 0.8) for y in _YEARS}
+    series = {f"S{i}": {y: 9 + regional[y] + rng.gauss(0, 0.2) for y in _YEARS} for i in range(5)}
+    series["M"] = {y: 1 + regional[y] + rng.gauss(0, 0.2) for y in cold_years}
+
+    result = _rucola(series).run(rucola.RunConfig(mode="difference"))
+
+    assert {sid: d.corrections for sid, d in result.station_detections.items()} == {sid: [] for sid in series}
+
+
+# Records without a year common to all of them, linked in a chain
+_CHAIN = {"A": range(1950, 1975), "B": range(1965, 1995), "C": range(1985, 2011), "D": range(2000, 2011)}
+
+
+@pytest.mark.parametrize("mode", ["ratio", "difference"])
+def test_reference_follows_regional_signal_with_partial_records(mode: CorrectionMode) -> None:
+    """Without noise, levels and a common trend are separated exactly, whatever years each neighbor covers."""
+    rng = random.Random(2)
+    regional = {y: 0.05 * (y - 1950) + rng.gauss(0, 1) for y in _YEARS}
+
+    def station(level: float, years: range) -> Series:
+        if mode == "ratio":
+            return {y: level * (20 + regional[y]) for y in years}
+        return {y: level + regional[y] for y in years}
+
+    series = {sid: station(level, years) for level, (sid, years) in zip((9, 2, 6, 4), _CHAIN.items(), strict=True)}
+    wide = _wide(series | {"X": station(7, _YEARS)})
+    neighbors = [NeighborInfo(sid, None, 0.9, weight) for sid, weight in zip(series, (0.5, 0.9, 0.6, 0.8), strict=True)]
+
+    reference = build_reference_series(wide, neighbors, mode)
+    q = compute_q_series(wide["X"], reference, mode).to_list()
+
+    assert q == pytest.approx([q[0]] * len(q))
+
+
+@pytest.mark.parametrize("mode", ["ratio", "difference"])
+def test_reference_of_complete_records_is_unchanged(mode: CorrectionMode) -> None:
+    """Neighbors covering the same years give the weighted mean of the paper."""
+    wide = _wide({"A": {2000: 10.0, 2001: 14.0, 2002: 12.0}, "B": {2000: 1.0, 2001: 3.0, 2002: 8.0}})
+    neighbors = [NeighborInfo("A", None, 0.9, 0.75), NeighborInfo("B", None, 0.9, 0.25)]
+    a, b = (wide[c] / wide[c].mean() if mode == "ratio" else wide[c] for c in ("A", "B"))
+
+    reference = build_reference_series(wide, neighbors, mode)
+
+    assert reference.to_list() == pytest.approx((0.75 * a + 0.25 * b).to_list())
+
+
+@pytest.mark.parametrize("mode", ["ratio", "difference"])
+def test_reference_of_records_without_overlap(mode: CorrectionMode) -> None:
+    """Records with no year in common cannot be compared and keep their own levels."""
+    wide = _wide({"A": {2000: 10.0, 2001: 14.0}, "B": {2002: 1.0, 2003: 3.0}})
+    neighbors = [NeighborInfo("A", None, 0.9, 0.5), NeighborInfo("B", None, 0.9, 0.5)]
+
+    reference = build_reference_series(wide, neighbors, mode).to_list()
+
+    assert reference == pytest.approx([10 / 12, 14 / 12, 0.5, 1.5] if mode == "ratio" else [5.0, 9.0, 6.0, 8.0])
+
+
+# ── station_ids ─────────────────────────────────────────────────────────────
+
+
+def test_station_ids_give_the_result_of_the_full_run(rucola_instance: rucola.Rucola) -> None:
+    """Reported stations are limited, references are not."""
+    full = rucola_instance.run().station_detections
+    subset = rucola_instance.run(rucola.RunConfig(station_ids=["S1"])).station_detections
+
+    assert list(subset) == ["S1"]
+    assert subset["S1"].corrections
+    assert subset["S1"] == full["S1"]
+    assert subset["S1"].neighbors_by_step == full["S1"].neighbors_by_step
+
+
+def test_unknown_station_ids_raise(rucola_instance: rucola.Rucola) -> None:
+    """A misspelled ID is an error rather than an empty result."""
+    with pytest.raises(ValueError, match="nope"):
+        rucola_instance.run(rucola.RunConfig(station_ids=["S1", "nope"]))
+
+
+# ── untestable stations ─────────────────────────────────────────────────────
+
+
+def _lonely_pair() -> dict[str, Series]:
+    """Three stations of one region and a pair X, Y of another; Y has two breaks.
+
+    X and Y only correlate with each other, at step 1.
+    """
+    rng = random.Random(0)
+    years = range(1960, 2001)
+    a = {y: rng.gauss(0, 1) for y in years}
+    b = {y: rng.gauss(0, 1) for y in years}
+    series = {f"H{i}": {y: 9 + a[y] + rng.gauss(0, 0.2) for y in years} for i in range(3)}
+    series["Y"] = {y: 9 + b[y] + rng.gauss(0, 0.5) - (0 if y in _HUMP else 3) for y in years}
+    series["X"] = {y: 9 + b[y] + rng.gauss(0, 0.5) for y in years}
+    return series
+
+
+def test_station_without_neighbors_at_a_later_step_is_untestable() -> None:
+    """Being tested at step 1 does not make a station homogeneous at step 4."""
+    result = _rucola(_lonely_pair()).run(rucola.RunConfig(mode="difference"))
+    x = result.station_detections["X"]
+
+    assert sorted(x.neighbors_by_step) == [1]
+    assert x.group == "UNTESTABLE"
+
+    normalized = result.normalize()
+    assert not normalized.station_results["X"].is_homogeneous
+    counts = dict(normalized.group_counts.rows())
+    assert counts == {"H4": 3, "UNTESTABLE": 2}
+
+    restored = rucola.DetectionResult.from_dict(json.loads(json.dumps(result.to_dict())))
+    assert restored.station_detections["X"] == x
+
+
+def test_too_short_q_series_is_untestable_and_no_reference() -> None:
+    """Twelve common years cannot show a break at least seven years from both ends."""
+    rng = random.Random(3)
+    regional = {y: rng.gauss(0, 1) for y in _YEARS}
+    series = {
+        sid: {y: regional[y] + rng.gauss(0, 0.1) for y in _YEARS if y >= _FIRST_COMMON_YEAR} for sid in ("A", "B", "C")
+    }
+    series["short"] = {y: regional[y] + rng.gauss(0, 0.1) for y in range(1999, 2011)}
+    series["short"] |= {y: rng.gauss(0, 1) for y in range(1950, 1953)}  # long enough to be processed
+    config = rucola.RunConfig(mode="difference", tests=[rucola.SNHTTest(min_years_from_end=7)], min_series_years=15)
+
+    result = _rucola(series).run(config).station_detections
+
+    assert result["short"].neighbors_by_step == {}
+    assert result["short"].group == "UNTESTABLE"
+    # A reference at step 1 (all vs all), but not among the homogeneous ones afterwards
+    for sid in ("A", "B", "C"):
+        used = {step: [n.station_id for n in nbrs] for step, nbrs in result[sid].neighbors_by_step.items()}
+        assert "short" in used.pop(1)
+        assert used
+        assert all("short" not in ids for ids in used.values())
+
+
+def test_min_neighbors(rucola_instance: rucola.Rucola) -> None:
+    """A station with fewer qualifying neighbors is not tested."""
+    four = rucola_instance.run(
+        rucola.RunConfig(min_neighbors=_MIN_NEIGHBORS, min_correlation=0.0, min_overlap_years=20)
+    )
+    five = rucola_instance.run(rucola.RunConfig(min_neighbors=5, min_correlation=0.0))
+
+    assert all(len(n) >= _MIN_NEIGHBORS for d in four.station_detections.values() for n in d.neighbors_by_step.values())
+    assert four.station_detections["S1"].neighbors_by_step
+    assert {d.group for d in five.station_detections.values()} == {"UNTESTABLE"}
+
+
+# ── neighbor selection options ──────────────────────────────────────────────
+
+
+def test_first_differences_find_a_neighbor_despite_a_break() -> None:
+    """A large break hides a good neighbor from the raw correlation, not from first differences."""
+    rng = random.Random(4)
+    regional = [rng.gauss(0, 1) for _ in _YEARS]
+    series = {
+        "A": dict(zip(_YEARS, regional, strict=True)),
+        "B": {y: v + rng.gauss(0, 0.1) - (8 if y < _BREAK_YEAR else 0) for y, v in zip(_YEARS, regional, strict=True)},
+    }
+    wide = _wide(series)
+
+    assert build_correlation_cache(wide)["A"]["B"] < rucola.RunConfig().min_correlation
+    assert build_correlation_cache(wide, method="first_difference")["A"]["B"] > _HIGH_CORRELATION
+
+    r = _rucola(series)
+    raw = r.run(rucola.RunConfig(mode="difference")).station_detections["A"]
+    diff = r.run(rucola.RunConfig(mode="difference", correlation_method="first_difference")).station_detections["A"]
+    assert raw.neighbors_by_step == {}
+    assert [n.station_id for n in diff.neighbors_by_step[1]] == ["B"]
+
+
+def test_first_differences_need_consecutive_years() -> None:
+    """Differences bridge neither a gap in a record nor a year missing from the data."""
+    years = [2000, 2001, 2002, 2004, 2005, 2006, 2007]  # no station has 2003
+    a = dict(zip(years, [1.0, 2.0, 4.0, 90.0, 93.0, 97.0, 98.0], strict=True))
+    b = dict(zip(years, [5.0, 6.0, 8.0, 0.0, 3.0, 7.0, 8.0], strict=True))
+    del b[2006]
+    wide = _wide({"A": a, "B": b}, years)
+
+    # Consecutive in both: 2001, 2002 and 2005, with identical changes
+    assert build_correlation_cache(wide, 3, "first_difference")["A"]["B"] == pytest.approx(1.0)
+    assert build_correlation_cache(wide, 4, "first_difference")["A"] == {}
+
+
+@pytest.mark.parametrize("method", ["raw", "first_difference"])
+@pytest.mark.parametrize(
+    "options",
+    [
+        {},
+        {"min_overlap_years": 25},
+        {"max_distance_km": 4.0, "min_correlation": -1.0},
+        {"max_neighbors": 2, "allowed_ids": {"S0", "S2", "S3", "S5", "copy"}},
+        {"min_neighbors": 4},
+    ],
+)
+def test_cached_and_uncached_selection_agree(method: CorrelationMethod, options: dict) -> None:
+    """Both paths of select_neighbors return the same neighbors, with gaps, ties and missing years."""
+    rng = random.Random(5)
+    years = [y for y in _YEARS if y != _MISSING_YEAR]
+    regional = {y: rng.gauss(0, 1) for y in years}
+    series = {
+        f"S{i}": {
+            y: regional[y] + rng.gauss(0, 0.3 + i / 8)
+            for y in years[rng.randrange(20) :]
+            if rng.random() > _SHARE_MISSING
+        }
+        for i in range(8)
+    }
+    series["copy"] = dict(series["S3"])
+    wide = _wide(series, years)
+    stations = _rucola(series).stations.reverse()  # order must not matter
+    overlap = options.get("min_overlap_years", 10)
+    cache = build_correlation_cache(wide, overlap, method)
+
+    found = 0
+    for sid in series:
+        fast = select_neighbors(
+            sid,
+            stations,
+            wide,
+            correlation_method=method,
+            corr_cache=cache,
+            dist_cache=build_distance_cache(stations),
+            **options,
+        )
+        slow = select_neighbors(sid, stations, wide, correlation_method=method, **options)
+        assert [n.station_id for n in fast] == [n.station_id for n in slow]
+        assert [n.correlation for n in fast] == pytest.approx([n.correlation for n in slow])
+        found += len(slow)
+    assert found
+
+
+@pytest.mark.parametrize(
+    ("options", "match"),
+    [
+        ({"correlation_method": "spearman"}, "correlation_method"),
+        ({"min_overlap_years": 2}, "min_overlap_years"),
+        ({"min_overlap_years": 10.5}, "min_overlap_years"),
+        ({"min_neighbors": 0}, "min_neighbors"),
+        ({"min_neighbors": 11}, "min_neighbors"),
+    ],
+)
+def test_invalid_neighbor_options_raise(rucola_instance: rucola.Rucola, options: dict, match: str) -> None:
+    """Invalid options are rejected before the run."""
+    with pytest.raises(ValueError, match=match):
+        rucola_instance.run(rucola.RunConfig(**options))
+
+
+def test_flat_candidate_with_an_early_reference_that_is_much_colder() -> None:
+    """Warmer references joining a mountain station, the only early one, are not a break in a flat record."""
+    rng = random.Random(6)
+    years = range(1881, 2011)
+    regional = {y: rng.gauss(0, 0.6) for y in years}
+
+    def station(level: float, first_year: int) -> Series:
+        return {y: level + regional[y] + rng.gauss(0, 0.2) for y in years if y >= first_year}
+
+    series = {"valley": station(6.5, 1881), "summit": station(2.8, 1881)}
+    series |= {"late1": station(7.4, 1924), "late2": station(8.6, 1927)}
+
+    result = _rucola(series).run(rucola.RunConfig(mode="difference"))
+
+    valley = result.station_detections["valley"]
+    assert [n.station_id for n in valley.neighbors_by_step[1]]
+    assert valley.corrections == []
+
+
+@pytest.mark.parametrize("mode", ["ratio", "difference"])
+def test_uncorrelated_neighbor_has_no_influence(mode: CorrectionMode) -> None:
+    """A correlation of 0 gives a weight of 0, also in a year no other neighbor covers."""
+    wide = _wide({"A": {2000: 10.0, 2001: 14.0}, "B": {2000: 1.0, 2001: 3.0, 2002: 8.0}})
+    a = NeighborInfo("A", None, 0.9, 0.81)
+    b = NeighborInfo("B", None, 0.0, 0.0)
+
+    reference = build_reference_series(wide, [a, b], mode).to_list()
+
+    assert reference == build_reference_series(wide, [a], mode).to_list()
+    assert reference[2] is None
+    assert build_reference_series(wide, [b], mode).to_list() == [None] * 3
+
+
+@pytest.mark.parametrize("mode", ["ratio", "difference"])
+def test_separate_groups_of_records_are_each_aligned(mode: CorrectionMode) -> None:
+    """Two groups without a common year are adjusted each on their own."""
+    rng = random.Random(7)
+    regional = {y: rng.gauss(0, 1) for y in range(2000, 2020)}
+    covered = {"A": range(2000, 2006), "B": range(2003, 2009), "C": range(2010, 2016), "D": range(2013, 2020)}
+
+    def station(level: float, years: range) -> Series:
+        return {y: level * (20 + regional[y]) if mode == "ratio" else level + regional[y] for y in years}
+
+    series = {sid: station(level, years) for level, (sid, years) in zip((9, 2, 6, 4), covered.items(), strict=True)}
+    wide = _wide(series | {"X": station(7, range(2000, 2020))})
+    neighbors = [NeighborInfo(sid, None, 0.9, 0.81) for sid in series]
+
+    reference = build_reference_series(wide, neighbors, mode)
+    q = dict(zip(wide["year"], compute_q_series(wide["X"], reference, mode), strict=True))
+
+    for group in (range(2000, 2009), range(2010, 2020)):
+        assert [q[y] for y in group] == pytest.approx([q[group[0]]] * len(group))
+
+
+# ── the six steps ───────────────────────────────────────────────────────────
+
+
+class _ScriptedTest(rucola.SNHTTest):
+    """Report a break according to a script, per station and in the order it is tested.
+
+    Needs the Q-series to be named after the station, see ``_script``.
+    """
+
+    def __init__(self, script: dict[str, list[bool]], break_year: int) -> None:
+        super().__init__()
+        self.script = {sid: list(flags) for sid, flags in script.items()}
+        self.break_year = break_year
+
+    def detect(self, q_series: pl.Series, years: pl.Series) -> TestResult:  # noqa: ARG002
+        flags = self.script.get(q_series.name, [])
+        flagged = flags.pop(0) if flags else False
+        return TestResult(self.name, flagged, self.break_year, 2.0 if flagged else 0.0, 1.0, 0, 1900, 2100)
+
+
+def _script(monkeypatch: pytest.MonkeyPatch, script: dict[str, list[bool]], break_year: int) -> _ScriptedTest:
+    original = rucola.compute_q_series
+
+    def named(candidate: pl.Series, reference: pl.Series, mode: CorrectionMode = "ratio") -> pl.Series:
+        return original(candidate, reference, mode).alias(candidate.name)
+
+    monkeypatch.setattr(rucola, "compute_q_series", named)
+    return _ScriptedTest(script, break_year)
+
+
+def _used(result: rucola.DetectionResult, sid: str, step: int) -> list[str]:
+    return sorted(n.station_id for n in result.station_detections[sid].neighbors_by_step[step])
+
+
+def test_step_4_uses_only_homogeneous_references(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A station still inhomogeneous at step 3 is not a reference at step 4."""
+    rng = random.Random(8)
+    regional = {y: rng.gauss(0, 1) for y in _YEARS}
+    series = {sid: {y: regional[y] + rng.gauss(0, 0.1) for y in _YEARS} for sid in ("A", "B", "Y")}
+    test = _script(monkeypatch, {"Y": [False, True, True]}, _BREAK_YEAR)
+
+    result = _rucola(series).run(rucola.RunConfig(mode="difference", tests=[test]))
+
+    assert _used(result, "A", 2) == ["B", "Y"]
+    assert _used(result, "A", 4) == ["B"]
+
+
+def test_station_untestable_at_step_3_is_no_reference_at_step_4(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A corrected station that could not be re-tested is not homogeneous.
+
+    The correction of Y is made to fail, so that Y only matches Z afterwards. Z had
+    no neighbor before, so it could not vouch for Y either.
+    """
+    rng = random.Random(9)
+    regional = {y: rng.gauss(0, 1) for y in _YEARS}
+    series = {sid: {y: regional[y] + rng.gauss(0, 0.1) for y in _YEARS} for sid in ("A", "B", "Y")}
+    series["Z"] = {y: (10 if y < _BREAK_YEAR else 0) + rng.gauss(0, 0.1) for y in _YEARS}
+    test = _script(monkeypatch, {"Y": [False, True]}, _BREAK_YEAR)
+    monkeypatch.setattr(rucola, "compute_correction_factor", lambda *_: 10.0)
+
+    result = _rucola(series).run(rucola.RunConfig(mode="difference", tests=[test])).station_detections
+
+    assert _STEP_3 not in result["Y"].neighbors_by_step
+    assert result["Z"].neighbors_by_step == {}
+    assert result["Z"].group == "UNTESTABLE"
+
+
+def _double_break(short_from: int, candidate_to: int) -> dict[str, Series]:
+    """Candidate A up to candidate_to, a full station B, C from short_from on and D from 1991 on.
+
+    D is there so that C has a homogeneous reference of its own.
+    """
+    rng = random.Random(10)
+    regional = {y: rng.gauss(0, 1) for y in _YEARS}
+    spans = {"A": range(1950, candidate_to + 1), "B": _YEARS, "C": range(short_from, 2011), "D": range(1991, 2011)}
+    return {sid: {y: regional[y] + rng.gauss(0, 0.1) for y in years} for sid, years in spans.items()}
+
+
+# A is always found inhomogeneous. B is a reference until step 4 finds a break in
+# it, so at step 6 only C and D are left.
+_DOUBLE_BREAK_SCRIPT = {"A": [True] * 8, "B": [False, False, *[True] * 6]}
+
+
+def test_step_6a_skips_a_segment_too_short_to_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Seven years after the first break cannot show a second one."""
+    test = _script(monkeypatch, _DOUBLE_BREAK_SCRIPT, 1990)
+    config = rucola.RunConfig(mode="difference", tests=[test], min_overlap_years=5)
+
+    a = _rucola(_double_break(short_from=1950, candidate_to=1996)).run(config).station_detections["A"]
+
+    assert _STEP_6B in a.neighbors_by_step
+    assert _STEP_6A not in a.neighbors_by_step
+    assert _STEP_6A not in a.detections_by_step
+
+
+def test_step_6b_skips_a_q_series_too_short_to_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Seven years in common with the only homogeneous station cannot show a break."""
+    test = _script(monkeypatch, _DOUBLE_BREAK_SCRIPT, 1970)
+    config = rucola.RunConfig(mode="difference", tests=[test], min_overlap_years=5)
+
+    a = _rucola(_double_break(short_from=1984, candidate_to=1990)).run(config).station_detections["A"]
+
+    assert _STEP_4 in a.neighbors_by_step
+    assert _STEP_6B not in a.neighbors_by_step
+    assert _STEP_6B not in a.detections_by_step
+    assert a.group == "ICC6"
+
+
+def test_every_step_uses_the_correlation_options(monkeypatch: pytest.MonkeyPatch) -> None:
+    """All correlations, also those of step 6, follow the configuration."""
+    calls = []
+    original = rucola.build_correlation_cache
+
+    def spy(wide: pl.DataFrame, min_overlap_years: int = 10, method: CorrelationMethod = "raw") -> dict:
+        calls.append((min_overlap_years, method))
+        return original(wide, min_overlap_years, method)
+
+    monkeypatch.setattr(rucola, "build_correlation_cache", spy)
+    test = _script(monkeypatch, _DOUBLE_BREAK_SCRIPT, 1980)
+    config = rucola.RunConfig(
+        mode="difference", tests=[test], min_overlap_years=_SPY_OVERLAP, correlation_method="first_difference"
+    )
+
+    result = _rucola(_double_break(short_from=1950, candidate_to=2010)).run(config)
+
+    assert _STEP_6B in result.station_detections["A"].neighbors_by_step
+    assert set(calls) == {(_SPY_OVERLAP, "first_difference")}
+
+
+def test_min_overlap_years_applies_to_the_run(rucola_instance: rucola.Rucola) -> None:
+    """No pair of the 32-year records has 40 years in common."""
+    result = rucola_instance.run(rucola.RunConfig(min_overlap_years=40))
+
+    assert {d.group for d in result.station_detections.values()} == {"UNTESTABLE"}
+
+
+def test_step_4_tests_stations_that_step_2_could_not(
+    monkeypatch: pytest.MonkeyPatch, rucola_instance: rucola.Rucola
+) -> None:
+    """A station without neighbors at steps 1 and 2 is still tested against the homogeneous ones.
+
+    In data this takes corrections that change which stations correlate, so the
+    lack of neighbors is imposed here.
+    """
+    original = rucola.select_neighbors
+    attempts = []
+
+    def late(candidate_id: str, *args: object, **kwargs: object) -> list[NeighborInfo]:
+        if candidate_id == "S3":
+            attempts.append(candidate_id)
+            if len(attempts) < _STEP_3:  # steps 1 and 2
+                return []
+        return original(candidate_id, *args, **kwargs)  # ty: ignore[invalid-argument-type]
+
+    monkeypatch.setattr(rucola, "select_neighbors", late)
+
+    s3 = rucola_instance.run().station_detections["S3"]
+
+    assert sorted(s3.neighbors_by_step) == [_STEP_4]
+    assert s3.group == "H4"
