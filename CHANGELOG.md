@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `Rucola.from_duckdb` also accepts an open DuckDB connection, which it only reads and leaves open, e.g. for in-memory or attached databases and views over Parquet or CSV files.
+- `InputSchema` maps your column names to rucola's, with `schema=` in `from_duckdb`, `from_csv` and `from_polars`.
+- `from_duckdb(parameter_filter=...)` loads one parameter from a table that holds several.
 - Public `rucola.preprocessing` module; its functions are also importable from `rucola`.
 - `compute_monthly_totals` and `compute_monthly_means`.
 - `compute_annual_totals` / `compute_annual_means` accept monthly and annual input (`resolution`; by default integer years are annual, series of four or more records are judged by their spacing, and short series only by unambiguous dates, otherwise they are treated as daily with a warning) and a per-month completeness rule (`min_month_coverage`); `compute_annual_totals` can scale incomplete years (`rescale`, off by default). `parameter` is now optional.
@@ -24,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `from_duckdb` loads only the columns that rucola uses, so `Rucola.values` and `Rucola.stations` no longer keep other columns of the tables. `stations_table` and `values_table` must name a table or view, not an expression such as `read_parquet(...)` or a quoted file path such as `'/path/stations.csv'`; create a view for those. A missing table or column raises a `ValueError`.
 - **Breaking:** Polars 2 is now required (`>=2.0.0,<3.0.0`). Polars 1 is no longer supported.
 - **Breaking:** The `duckdb` extra now requires DuckDB 2 (`>=2.0.0,<3.0.0`) and PyArrow 26 or newer; DuckDB 1.x is no longer supported by the extra. Database files written by DuckDB 1.x still load, but DuckDB 1.x cannot read files newly created by DuckDB 2 with its default storage version.
 - The `tqdm` extra now requires tqdm 4.21.0 or newer; older releases fail with rucola's progress bar.

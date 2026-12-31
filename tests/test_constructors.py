@@ -183,7 +183,24 @@ def test_duplicate_dates_raises() -> None:
             "value": [10.0, 11.0],
         }
     )
-    with pytest.raises(ValueError, match="duplicate dates"):
+    with pytest.raises(ValueError, match=r"duplicate dates: \['S1'\]\. A table that mixes several parameters"):
+        rucola.Rucola(values)
+
+
+@pytest.mark.parametrize("second_year", [2000, 2001], ids=["same_dates", "other_dates"])
+def test_multiple_parameters_are_reported_before_duplicate_dates(second_year: int) -> None:
+    """Mixed parameters are named as the problem, with a way to filter them."""
+    values = pl.DataFrame(
+        {"station_id": "S1", "date": [2000, second_year], "value": [1.0, 2.0], "parameter": ["precip", "temp"]}
+    )
+    with pytest.raises(ValueError, match=r"multiple parameters.*from_duckdb\(parameter_filter=\.\.\.\)"):
+        rucola.Rucola(values)
+
+
+def test_duplicate_dates_of_one_parameter() -> None:
+    """With a single parameter, duplicate dates are not blamed on mixed parameters."""
+    values = pl.DataFrame({"station_id": "S1", "date": [2000, 2000], "value": [1.0, 2.0], "parameter": "precip"})
+    with pytest.raises(ValueError, match=r"duplicate dates: \['S1'\]$"):
         rucola.Rucola(values)
 
 

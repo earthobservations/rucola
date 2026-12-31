@@ -2,18 +2,41 @@
 
 ## Input data
 
-rucola expects two DataFrames (or CSV files / DuckDB tables):
+rucola needs a table of values and, optionally, a table of stations, as Polars DataFrames, CSV files or DuckDB tables:
 
-| Table | Required columns |
-|---|---|
-| `stations` | `station_id`, `latitude`, `longitude` |
-| `values` | `station_id`, `date`, `value` |
+| Table | Column | Required | Type |
+|---|---|---|---|
+| `values` | `station_id` | yes | text or integer, compared as text |
+| `values` | `date` | yes | date, datetime, ISO date as text (`2001-12-31`) or integer year |
+| `values` | `value` | yes | number; missing values are null or NaN, infinite values are rejected |
+| `values` | `parameter` | no | text; loading fails when it holds more than one distinct value |
+| `stations` | `station_id` | yes | as in `values`; unique, and listing every station of `values` |
+| `stations` | `latitude` | yes | number of degrees from -90 to 90 |
+| `stations` | `longitude` | yes | number of degrees from -180 to 180 |
 
-`date` is a date, datetime or integer year. Rows may be in any order. Missing values are null or NaN; infinite values are rejected.
+The stations table as a whole is optional; without it, no distance filter is available. Other columns are ignored, and rows may be in any order.
 
-Values must be pre-aggregated to **annual resolution** and pre-filtered to a **single parameter** before passing to `Rucola`.
+Values must be at **annual resolution** and hold a **single parameter** when `Rucola` gets them.
 
-A `parameter` column in `values` is optional. If present, loading fails when it holds more than one distinct value.
+### Other column names
+
+If your columns are named differently, describe them with an `InputSchema`. Give only the names that differ; it works the same way in `from_polars`, `from_csv` and `from_duckdb`.
+
+```python
+import polars as pl
+import rucola
+
+observations = pl.DataFrame({"id": ["A", "A"], "year": [2000, 2001], "rr": [812.0, 790.5]})
+sites = pl.DataFrame({"id": ["A"], "lat": [51.0], "lon": [13.7]})
+
+schema = rucola.InputSchema(station_id="id", date="year", value="rr", latitude="lat", longitude="lon")
+renamed = rucola.Rucola.from_polars(observations, sites, schema=schema)
+print(renamed.values.columns)  # ['station_id', 'date', 'value']
+```
+
+`from_polars` and `from_csv` match column names exactly. `from_duckdb` ignores case, as DuckDB does, except that without `parameter_filter` the parameter column under its default name is only read if it is spelled `parameter`.
+
+`station_id` has one name for both tables. If yours differ, rename one of them first, for example with a view.
 
 ## From daily data to a homogenized series
 
@@ -83,13 +106,36 @@ r = rucola.Rucola.from_polars(values, stations)
 r = rucola.Rucola.from_csv("values.csv", "stations.csv")
 ```
 
-### From a DuckDB file
+### From DuckDB
 
-Requires `pip install rucola[duckdb]`.
+Requires `pip install rucola[duckdb]`. Pass the path of a database file, which is opened read-only:
 
 ```python
 r = rucola.Rucola.from_duckdb("climate.duckdb")
 ```
+
+Or pass an open connection, for example to read an in-memory or attached database, or a view over Parquet or CSV files. rucola only reads from it and leaves it open:
+
+```python
+import duckdb
+import rucola
+
+con = duckdb.connect()
+con.execute("CREATE VIEW obs AS SELECT * FROM 'observations/*.parquet'")
+con.execute("CREATE VIEW sites AS SELECT * FROM 'sites.csv'")
+
+r = rucola.Rucola.from_duckdb(
+    con,
+    values_table="obs",
+    stations_table="sites",
+    schema=rucola.InputSchema(station_id="id", value="rr"),
+    parameter_filter="precipitation_height",
+)
+```
+
+`parameter_filter` loads only the rows whose parameter column holds that value, and also labels the result unless you pass `parameter`. The `parameter` argument alone is just a label. To select stations, use `RunConfig(station_ids=...)`, which keeps the other stations as references.
+
+Table names are written as in SQL (`table`, `schema.table` or `database.schema.table`); double-quote a part that contains a dot. To read a DataFrame from a connection, register it with `con.register("obs", df)`: rucola does not pick up Python variables by their name.
 
 ## Running the procedure
 

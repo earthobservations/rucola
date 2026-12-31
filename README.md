@@ -65,7 +65,7 @@ print(result.corrections)
 | `stations` | `station_id`, `latitude`, `longitude` |
 | `values` | `station_id`, `date`, `value` |
 
-Values must be at **annual resolution** and pre-filtered to a **single parameter**. A `parameter` column in `values` is optional; if present, it must hold only one distinct value.
+Values must be at **annual resolution** and hold a **single parameter**. A `parameter` column in `values` is optional; if present, it must hold only one distinct value. Columns with other names are mapped with `rucola.InputSchema`. See [Input data](https://earthobservations.github.io/rucola/guide/quickstart/#input-data) for the types.
 
 ### Loaders
 
@@ -76,8 +76,12 @@ rucola.Rucola.from_polars(values_df, stations_df)
 # from CSV files
 rucola.Rucola.from_csv("values.csv", "stations.csv")
 
-# from a DuckDB file  (requires: pip install rucola[duckdb])
+# from a DuckDB file or an open connection  (requires: pip install rucola[duckdb])
 rucola.Rucola.from_duckdb("climate.duckdb")
+
+# with other column names, and one parameter of a table that holds several
+schema = rucola.InputSchema(station_id="id", date="year", value="rr")
+rucola.Rucola.from_duckdb("climate.duckdb", schema=schema, parameter_filter="precipitation_height")
 ```
 
 ### Multiple tests with consensus detection
