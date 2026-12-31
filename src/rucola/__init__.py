@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+from contextlib import nullcontext
 from dataclasses import dataclass, field, fields
 from numbers import Integral
 from typing import TYPE_CHECKING, Any, Self, get_args
@@ -9,6 +11,8 @@ from typing import TYPE_CHECKING, Any, Self, get_args
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+
+    import duckdb
 
 import polars as pl
 
@@ -36,6 +40,7 @@ from rucola._homogeneity import (
     TestResult,
     WorsleyTest,
 )
+from rucola._input import InputSchema, _read_table, _rename_columns
 from rucola._normalization import (  # noqa: F401
     BreakInfo,
     BreakPredicate,
@@ -272,6 +277,9 @@ class Rucola:
     stations : station_id (str), latitude (float), longitude (float)
     values   : station_id (str), date (date/datetime, or integer year), value (float)
 
+    Columns with other names are mapped with an ``InputSchema``. See
+    [Input data](../guide/quickstart.md#input-data) for all columns and types.
+
     Missing values are null or NaN; infinite values are rejected. Rows may be
     in any order: they are sorted by station and date on load.
 
@@ -300,8 +308,9 @@ class Rucola:
         """Initialise directly from pre-loaded DataFrames. Prefer ``from_*`` class methods."""
         _check_columns(values, self.VALUES_REQUIRED, "values")
         values = _clean_dates(_clean_values(values)).sort("station_id", "date", maintain_order=True)
-        self._check_duplicate_dates(values)
+        # Mixed parameters also give duplicate dates, so report them first
         self._check_single_parameter(values)
+        self._check_duplicate_dates(values)
 
         if stations is not None:
             _check_columns(stations, self.STATIONS_REQUIRED, "stations")
@@ -323,28 +332,54 @@ class Rucola:
     # ------------------------------------------------------------------
 
     @classmethod
-    def from_duckdb(
+    def from_duckdb(  # noqa: PLR0913
         cls,
-        path: str | Path,
+        path: str | Path | duckdb.DuckDBPyConnection,
         parameter: str | None = None,
         stations_table: str | None = "stations",
         values_table: str = "values",
+        *,
+        schema: InputSchema | None = None,
+        parameter_filter: str | None = None,
     ) -> Self:
-        """Load from a DuckDB file.
+        """Load from a DuckDB file or an open DuckDB connection.
+
+        Only reads, and only the columns that rucola uses (see
+        [Input data](../guide/quickstart.md#input-data)). Requires
+        ``pip install rucola[duckdb]``.
 
         Parameters
         ----------
         path :
-            Path to the .duckdb file.
+            Path to a .duckdb file, which is opened read-only and closed again,
+            or an open connection, which is left open with its settings as they
+            were. Through a connection you can read in-memory and attached
+            databases, temporary tables, registered DataFrames and views, e.g.
+            over Parquet or CSV files.
         parameter :
             Label for the parameter stored in this instance (e.g.
-            ``"precipitation_height"``). Pure metadata — filter the table to a
-            single parameter before calling this method.
+            ``"precipitation_height"``). Pure metadata; it selects no rows.
+            Defaults to ``parameter_filter``.
         stations_table :
-            Name of the stations table (default: ``"stations"``). Pass ``None``
-            to run without station metadata.
+            Name of the stations table or view (default: ``"stations"``). Pass
+            ``None`` to run without station metadata.
         values_table :
-            Name of the values table (default: ``"values"``).
+            Name of the values table or view (default: ``"values"``). Both
+            names are written as in SQL: ``table``, ``schema.table`` or
+            ``database.schema.table``. A part containing a dot must be
+            double-quoted (``'"obs.v2"'``). They name tables, not expressions
+            such as ``read_parquet(...)``; create a view for those.
+        schema :
+            Names of the columns, if they differ from rucola's.
+        parameter_filter :
+            Load only the rows of the values table whose parameter column
+            (``InputSchema.parameter``) equals this text.
+
+        Raises
+        ------
+        ValueError
+            If a table or column is missing, or ``parameter_filter`` matches no
+            rows.
 
         """
         try:
@@ -353,10 +388,16 @@ class Rucola:
         except ImportError as e:
             msg = "DuckDB and PyArrow are required for from_duckdb(). Install them with: pip install rucola[duckdb]"
             raise ImportError(msg) from e
-        with duckdb.connect(str(path), read_only=True) as con:
-            stations = con.sql(f"SELECT * FROM {stations_table}").pl() if stations_table else None  # noqa: S608
-            values = con.sql(f"SELECT * FROM {values_table}").pl()  # noqa: S608
-        return cls._cast(values, stations, parameter=parameter)
+        schema = schema or InputSchema()
+        connection = (
+            nullcontext(path)
+            if isinstance(path, duckdb.DuckDBPyConnection)
+            else duckdb.connect(os.fspath(path), read_only=True)
+        )
+        with connection as con:
+            values = _read_table(con, values_table, schema, "values", parameter_filter)
+            stations = _read_table(con, stations_table, schema, "stations") if stations_table else None
+        return cls._cast(values, stations, parameter=parameter or parameter_filter)
 
     @classmethod
     def from_csv(
@@ -364,15 +405,19 @@ class Rucola:
         values_path: str | Path,
         stations_path: str | Path | None = None,
         parameter: str | None = None,
+        *,
+        schema: InputSchema | None = None,
     ) -> Self:
         """Load from CSV files.
 
         Pre-filter ``values`` to a single parameter before calling this method.
         ``stations_path`` is optional; omit it to run without station metadata.
+        ``schema`` names the columns, if they differ from rucola's; see
+        [Input data](../guide/quickstart.md#input-data).
         """
         values = pl.read_csv(str(values_path), try_parse_dates=True)
         stations = pl.read_csv(str(stations_path), try_parse_dates=True) if stations_path else None
-        return cls._cast(values, stations, parameter=parameter)
+        return cls.from_polars(values, stations, parameter=parameter, schema=schema)
 
     @classmethod
     def from_polars(
@@ -380,12 +425,20 @@ class Rucola:
         values: pl.DataFrame,
         stations: pl.DataFrame | None = None,
         parameter: str | None = None,
+        *,
+        schema: InputSchema | None = None,
     ) -> Self:
         """Load from Polars DataFrames.
 
         Pre-filter ``values`` to a single parameter before calling this method.
         ``stations`` is optional; omit it to run without station metadata.
+        ``schema`` names the columns, if they differ from rucola's; see
+        [Input data](../guide/quickstart.md#input-data).
         """
+        schema = schema or InputSchema()
+        values = _rename_columns(values, schema, "values")
+        if stations is not None:
+            stations = _rename_columns(stations, schema, "stations")
         return cls._cast(values, stations, parameter=parameter)
 
     # ------------------------------------------------------------------
@@ -995,6 +1048,8 @@ class Rucola:
             sample = sorted(dup_ids)[:_STATION_ID_SAMPLE_SIZE]
             suffix = " ..." if n > _STATION_ID_SAMPLE_SIZE else ""
             msg = f"{n} station(s) in `values` have duplicate dates: {sample}{suffix}"
+            if "parameter" not in values.columns:
+                msg += ". A table that mixes several parameters can cause this."
             raise ValueError(msg)
 
     @staticmethod
@@ -1006,7 +1061,7 @@ class Rucola:
         if len(params) > 1:
             msg = (
                 f"`values` contains multiple parameters: {sorted(params)!r}. "
-                "Filter to a single parameter before loading."
+                "Filter to a single parameter before loading, e.g. with `from_duckdb(parameter_filter=...)`."
             )
             raise ValueError(msg)
 
