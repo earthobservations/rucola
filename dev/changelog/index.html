@@ -789,6 +789,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#fixed_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Fixed
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -904,6 +915,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#fixed_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Fixed
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -972,6 +994,10 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 <ul>
 <li>Failing tests now fail the Tests workflow, which also runs the slow tests on every matrix entry.</li>
 <li>A release is published to PyPI only after the tests pass.</li>
+</ul>
+<h3 id="fixed_1">Fixed<a class="headerlink" href="#fixed_1" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>PettittTest</code> computed an incorrect U statistic, which often misplaced the break (usually too late) and could both miss real breaks and report spurious ones. Results of runs that use this test will change (#35).</li>
 </ul>
 <h2 id="010-2026-06-17"><a href="https://github.com/gutzbenj/rucola/releases/tag/v0.1.0">0.1.0</a> - 2026-06-17<a class="headerlink" href="#010-2026-06-17" title="Permanent link">&para;</a></h2>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
