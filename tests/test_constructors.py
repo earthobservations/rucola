@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from datetime import date
 from typing import TYPE_CHECKING
 
@@ -57,6 +58,14 @@ def test_from_duckdb_custom_table_names(values_df: pl.DataFrame, stations_df: pl
         con.execute("CREATE TABLE my_values AS SELECT * FROM values_df")
     r = rucola.Rucola.from_duckdb(db_path, stations_table="my_stations", values_table="my_values")
     assert r.n_stations == _N_STATIONS
+
+
+@pytest.mark.parametrize("package", ["duckdb", "pyarrow"])
+def test_from_duckdb_missing_package(package: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Rucola.from_duckdb names the extra to install if a package it provides is missing."""
+    monkeypatch.setitem(sys.modules, package, None)
+    with pytest.raises(ImportError, match=r"pip install rucola\[duckdb\]"):
+        rucola.Rucola.from_duckdb(tmp_path / "data.duckdb")
 
 
 def test_max_gap_years_rejects_gapped_station(stations_df: pl.DataFrame) -> None:
