@@ -558,6 +558,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#outlying-values-near-an-end" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Outlying values near an end
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1045,6 +1056,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#outlying-values-near-an-end" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Outlying values near an end
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1348,6 +1370,48 @@ Worsley and Easterling–Peterson, and 0.045–0.053 for Buishand.</p>
 compared with (Rodionov 2004), not of the whole series. With <code>alpha=0.05</code> and
 <code>l=10</code>, the simulated share of homogeneous series with at least one shift is
 about 0.01 for 20 years, 0.11 for 50, 0.15 for 100 and 0.17 for 150.</p>
+<h3 id="outlying-values-near-an-end">Outlying values near an end<a class="headerlink" href="#outlying-values-near-an-end" title="Permanent link">&para;</a></h3>
+<p>A very large or small value in the last or first year or two can give the highest
+peak of a test. That peak lies within <code>min_years_from_end</code> of the end and is
+rejected, and a break further inside the series goes unseen. So if a break is
+significant but that close to an end, with at most two values between it and the
+end, <code>run()</code> repeats the test without those values (at most two per end). It uses
+the new result only if that passes the significance, edge and signal checks;
+<code>segment_start</code>, <code>segment_end</code> and <code>n_years</code> of the <code>TestResult</code> then refer to the
+shortened series. <code>test.detect()</code> itself always tests the whole series;
+<code>test.detect_past_edges()</code> does what <code>run()</code> does.</p>
+<p>The <a href="#step-size-estimation">step size</a> is estimated without the left-out values
+too: from the years that every significant result with that break year covers.
+With several tests, what one of them left out stays out, even if another tested
+the whole series. (If no value would remain on one side of the break, all values
+are used.) The correction is still applied to every year before the break,
+left-out ones included.</p>
+<p>Simulated with SNHT alone, independent Gaussian noise, 50 years and two values raised or
+lowered by 6 standard deviations in the last two years, a break of 1 standard
+deviation in the middle was found within 2 years in 47 % of the series (48 %
+without the outliers, 0 % without the second run). Among those, the mean absolute
+error of the step was 0.24 standard deviations (0.22 without outliers, 0.48 if
+they entered the estimate); with 20 years it was 0.65 (0.57 and 1.22).
+Homogeneous series with such outliers were flagged in 4 % (0 % before; 3 %
+without outliers).</p>
+<p>The price is that a real shift of one or two years at an end is now looked past
+too, and a break may then be reported in the rest of the series. With two values
+shifted by 3 standard deviations in 50 homogeneous years, SNHT flagged 5.1 %
+instead of 3.0 % (shift at one end) and 7.0 % instead of 2.5 % (at both ends).</p>
+<p>Limits:</p>
+<ul>
+<li>Longer edge segments are never left out, because what remains of a shift there
+  is often found again just outside the guard. In 50 years, a shift of 5
+  standard deviations in the last four still hides a break of 1 standard
+  deviation from SNHT.</li>
+<li>The figures are for SNHT. Worsley and Easterling–Peterson also gain.
+  Buishand's range test gains much less, so outlying values can still hide a
+  break from it. STARS with <code>l</code> above <code>min_years_from_end</code> (the default) never
+  has a break this close to an end, so nothing changes for it.</li>
+<li>With several tests, a 20-year series and outliers in the first two years, a
+  weak break (1 standard deviation) can still end up slightly worse than with no
+  correction at all.</li>
+</ul>
 <h2 id="the-six-steps">The six steps<a class="headerlink" href="#the-six-steps" title="Permanent link">&para;</a></h2>
 <p>The procedure iterates through six steps, progressively refining the reference
 pool and correcting detected breaks. At each step, stations are classified into
@@ -1471,7 +1535,8 @@ The <code>NormalizationConfig</code> controls:</p>
 </ul>
 <h3 id="step-size-estimation">Step size estimation<a class="headerlink" href="#step-size-estimation" title="Permanent link">&para;</a></h3>
 <p>The correction factor <span class="arithmatex">\(f\)</span> is estimated from the Q-series itself, by comparing
-its mean on either side of the detected break:</p>
+its mean on either side of the detected break (leaving out what the
+<a href="#outlying-values-near-an-end">tests left out</a>):</p>
 <div class="arithmatex">\[\bar{Q}_{\text{before}} = \frac{1}{n_b} \sum_{t &lt; t_{\text{break}}} Q_t,
 \qquad
 \bar{Q}_{\text{after}} = \frac{1}{n_a} \sum_{t \ge t_{\text{break}}} Q_t\]</div>
