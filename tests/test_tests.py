@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -256,6 +257,33 @@ def test_snht_alpha_01_critical_value_stricter_than_alpha_05() -> None:
     crit_05 = SNHTTest(alpha=0.05).detect(q, years).critical_value
     crit_01 = SNHTTest(alpha=0.01).detect(q, years).critical_value
     assert crit_01 > crit_05
+
+
+# ── PettittTest-specific ──────────────────────────────────────────────────────
+
+
+def _pettitt_u(vals: list[float]) -> list[float]:
+    """Compute U_{t,n} directly from its definition, for every split t."""
+    return [
+        float(sum((after > before) - (after < before) for before in vals[:t] for after in vals[t:]))
+        for t in range(1, len(vals))
+    ]
+
+
+@pytest.mark.parametrize("seed", range(5))
+@pytest.mark.parametrize("decimals", [0, 6])  # 0 decimals produces ties
+def test_pettitt_matches_definition(seed: int, decimals: int) -> None:
+    """U statistic and break year match a brute-force evaluation of the definition."""
+    rng = random.Random(seed)
+    vals = [round(rng.gauss(0, 1) + (1.5 if i >= BREAK_POS else 0.0), decimals) for i in range(N)]
+    expected = _pettitt_u(vals)
+    k_stat = max(abs(u) for u in expected)
+
+    result = PettittTest().detect(pl.Series("q", vals), pl.Series("year", _YEARS))
+
+    assert result.series == expected
+    assert result.test_statistic == k_stat
+    assert result.break_year == _YEARS[[abs(u) for u in expected].index(k_stat) + 1]
 
 
 # ── StarsTest-specific ────────────────────────────────────────────────────────

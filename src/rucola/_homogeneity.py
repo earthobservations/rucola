@@ -516,10 +516,12 @@ class PettittTest(HomogenizationTest):
         u_vals: list[float] = []
         u = 0.0
         for t in range(1, n):
-            # incremental update: U_t = U_{t-1} + Σ_{j=t}^{n-1} sgn(x_j − x_{t-1})
+            # incremental update: U_t = U_{t-1} + Σ_{j=0}^{n-1} sgn(x_j − x_{t-1}).
+            # Summing over all j adds the pairs with later values and removes the
+            # pairs with earlier values that U_{t-1} still counted.
             x_new = q_vals[t - 1]
-            for j in range(t, n):
-                diff = q_vals[j] - x_new
+            for x_j in q_vals:
+                diff = x_j - x_new
                 u += 1.0 if diff > 0 else (-1.0 if diff < 0 else 0.0)
             u_vals.append(u)
 

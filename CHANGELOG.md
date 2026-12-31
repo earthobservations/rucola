@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Failing tests now fail the Tests workflow, which also runs the slow tests on every matrix entry.
 - A release is published to PyPI only after the tests pass.
 
+### Fixed
+
+- `PettittTest` computed an incorrect U statistic, which often misplaced the break (usually too late) and could both miss real breaks and report spurious ones. Results of runs that use this test will change (#35).
+
 ## [0.1.0] - 2026-06-17
 
 ### Added
