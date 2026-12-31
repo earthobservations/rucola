@@ -35,22 +35,38 @@ keywords = [
     "Rodionov",
     "python",
     "polars",
+    "precipitation",
+    "temperature",
+    "weather",
+    "hydrology",
+    "dwd",
+    "duckdb",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Scientific/Engineering :: Atmospheric Science",
+    "Topic :: Scientific/Engineering :: Hydrology",
     "Topic :: Scientific/Engineering :: Information Analysis",
     "Typing :: Typed",
 ]
 dependencies = [
-    "polars>=1.41.2,<2.0.0",
+    "polars>=2.0.0,<3.0.0",
 ]
+
+[project.urls]
+Homepage = "https://earthobservations.github.io/rucola/"
+Documentation = "https://earthobservations.github.io/rucola/"
+Repository = "https://github.com/earthobservations/rucola"
+Issues = "https://github.com/earthobservations/rucola/issues"
+Changelog = "https://github.com/earthobservations/rucola/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 duckdb = [
@@ -59,7 +75,7 @@ duckdb = [
     # DuckDB needs PyArrow to return Polars frames; no upper bound, as PyArrow releases majors several times a year
     "pyarrow>=26.0.0",
 ]
-tqdm = ["tqdm>=4.0,<5.0.0"]
+tqdm = ["tqdm>=4.21.0,<5.0.0"]
 
 [dependency-groups]
 dev = [
@@ -73,7 +89,7 @@ test = [
     "mktestdocs>=0.2.5,<1.0.0",
     "pytest>=9.0.3,<10.0.0",
     "pytest-cov>=7.1.0,<8.0.0",
-    "wetterdienst>=0.121.1,<1.0.0",
+    "wetterdienst>=0.211.0,<1.0.0",  # its API changes often before 1.0; the tests use the current names
 ]
 docs = [
     "mike",  # Zensical's fork, see tool.uv.sources

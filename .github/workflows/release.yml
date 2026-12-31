@@ -5,7 +5,7 @@ on:
     types: [ published ]
 
 env:
-  PYTHON: "3.14"
+  PYTHON: "3.15"
 
 permissions: {}
 

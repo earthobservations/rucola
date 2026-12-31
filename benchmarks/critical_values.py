@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["numpy>=2", "polars>=1.41.2,<2"]
+# dependencies = ["numpy>=2", "polars>=2,<3"]
 # ///
 """Check the critical values of the homogeneity tests by Monte Carlo simulation.
 

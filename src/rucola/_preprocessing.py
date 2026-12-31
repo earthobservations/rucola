@@ -52,6 +52,16 @@ def _clean_values(values: pl.DataFrame) -> pl.DataFrame:
     return values.with_columns(pl.col("value").fill_nan(None))
 
 
+def _parse_dates(dates: pl.Expr) -> pl.Expr:
+    """Parse ISO dates (year-month-day) given as text; anything else raises.
+
+    Polars 2 removed the cast from String to Date, so this accepts what that cast accepted in Polars 1,
+    including whitespace around the numbers.
+    """
+    # `to_date` already skips whitespace before a number, but not before a "-" or at the end.
+    return dates.cast(pl.String).str.strip_chars_end().str.replace_all(r"\s+-", "-").str.to_date("%Y-%m-%d")
+
+
 def _clean_dates(values: pl.DataFrame) -> pl.DataFrame:
     """Return `values` with a temporal ``date`` column; integers are read as calendar years."""
     column = values["date"]
@@ -69,6 +79,8 @@ def _clean_dates(values: pl.DataFrame) -> pl.DataFrame:
     elif dtype.is_float() or dtype.is_decimal():
         msg = f"`values.date` must be a Date, Datetime, string or integer (year) column, got {dtype}."
         raise TypeError(msg)
+    elif isinstance(dtype, pl.String | pl.Categorical | pl.Enum):
+        values = values.with_columns(_parse_dates(pl.col("date")))
     elif not isinstance(dtype, pl.Date | pl.Datetime):
         values = values.with_columns(pl.col("date").cast(pl.Date))
     nulls = values["date"].null_count()

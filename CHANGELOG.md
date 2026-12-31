@@ -17,15 +17,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `winsorize_outliers(wet_threshold=...)`.
 - `RunConfig(correlation_method="first_difference")` to select and weight reference stations by the correlation of year-to-year changes (default `"raw"`), `RunConfig.min_overlap_years` (default 10) and `RunConfig.min_neighbors` (default 1).
 - Documentation: a daily-data-to-homogenized-series example.
+- Python 3.15 support.
+- Project links (documentation, repository, issues, changelog) and more keywords and classifiers in the package metadata, shown on PyPI from the next release.
 - `p_value(test_result)`: a p-value comparable between tests (all built-in tests but STARS), `RunConfig(rank_by="p_value")` to take the break year from the test with the smallest one, and `RunConfig(break_window_years=...)` to make tests agree on the year during detection. Both options are off by default. Ranking by p-value is mostly less accurate at locating breaks (see the normalization guide).
 - `to_dict` / `from_dict` for `RunConfig` and `NormalizationConfig`. Results now store the configurations and rucola versions that produced them, and `DetectionRecord.q_series` the Q-series of each applied break. Saved results from 0.1.0 still load.
 
 ### Changed
 
+- **Breaking:** Polars 2 is now required (`>=2.0.0,<3.0.0`). Polars 1 is no longer supported.
+- **Breaking:** The `duckdb` extra now requires DuckDB 2 (`>=2.0.0,<3.0.0`) and PyArrow 26 or newer; DuckDB 1.x is no longer supported by the extra. Database files written by DuckDB 1.x still load, but DuckDB 1.x cannot read files newly created by DuckDB 2 with its default storage version.
+- The `tqdm` extra now requires tqdm 4.21.0 or newer; older releases fail with rucola's progress bar.
 - `normalize()` corrections keep the step that detected them instead of `step=0`, which now marks manual overrides only. `HomogenizationResult.corrections` no longer rounds factors to four decimals.
 - Loading a saved result with an unknown format number raises a `ValueError`.
 - `NormalizationConfig.max_corrections_per_station` defaults to `None` (no cap) instead of 2, and applies to detected breaks only.
-- The `duckdb` extra now requires DuckDB 2 (`>=2.0.0,<3.0.0`) and PyArrow 26 or newer; DuckDB 1.x is no longer supported by the extra. Database files written by DuckDB 1.x still load, but DuckDB 1.x cannot read files newly created by DuckDB 2 with its default storage version.
 - The documentation is built with [Zensical](https://zensical.org/) instead of MkDocs and Material for MkDocs. `zensical.toml` replaces `mkdocs.yml`, versions are still deployed with `mike` (Zensical's fork), and `poe docs-build` now fails on warnings such as broken links.
 - The `latest` documentation is the newest release; the documentation of the `main` branch is published as `dev`.
 - The DWD integration tests have their own workflow. It runs weekly, on demand, and on pull requests that change `src/`, the integration tests or that workflow, but no longer on pushes. The check is not required for merging, since it can also fail when DWD revises its data or the network is unavailable.
@@ -59,6 +63,7 @@ Input that is now rejected with a clear error: infinite values; missing dates; f
 Also:
 
 - The `from_*` constructors report missing columns (e.g. `station_id`) instead of failing with a Polars error.
+- Text `date` columns are still read as ISO dates, although Polars 2 no longer casts strings to dates. `Categorical` and `Enum` date columns, such as DuckDB `ENUM`, failed before.
 - The `duckdb` extra now installs `pyarrow`, so `Rucola.from_duckdb` works after `pip install rucola[duckdb]`. If `pyarrow` is missing, the `ImportError` says how to install it.
 - Failing tests now fail the Tests workflow, which also runs the slow tests on every matrix entry.
 - A release is published to PyPI only after the tests pass.

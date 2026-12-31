@@ -1,12 +1,15 @@
 # /// script
-# requires-python = ">=3.12"
+# # 3.15 needs Polars 2, which the released rucola 0.1.0 does not allow; with the next
+# # release, widen this and require polars>=2.
+# # Free-threaded builds do not work either; if uv picks one, pass e.g. `--python 3.14+gil`.
+# requires-python = ">=3.12,<3.15"
 # dependencies = [
 #   "altair>=6.2.1,<7.0.0",
 #   "duckdb>=2.0.0,<3.0.0",
 #   "marimo>=0.23.9,<1",
-#   "polars>=1.41.2,<2.0.0",
+#   "polars>=1.41.2,<3.0.0",
 #   "rucola",
-#   "wetterdienst>=0.121.1,<1.0.0",
+#   "wetterdienst>=0.211.0,<1.0.0",
 # ]
 # ///
 import marimo
@@ -82,10 +85,10 @@ def _():
 def _(mo):
     parameter_picker = mo.ui.dropdown(
         options={
-            "Precipitation (precipitation_height)": "precipitation_height",
+            "Precipitation (precipitation_amount)": "precipitation_amount",
             "Temperature 2m mean (temperature_air_mean_2m)": "temperature_air_mean_2m",
         },
-        value="Precipitation (precipitation_height)",
+        value="Precipitation (precipitation_amount)",
         label="Parameter",
     )
     parameter_picker
@@ -136,21 +139,21 @@ def _(mo):
 @app.cell
 def _(DwdObservationRequest, mo, parameter_picker, pl):
     _DATASET = {
-        "precipitation_height": "more_precip",
+        "precipitation_amount": "more_precip",
         "temperature_air_mean_2m": "climate_summary",
     }
     _param = parameter_picker.value
     _req = DwdObservationRequest(parameters=[("annual", _DATASET[_param], _param)])
-    _station_result = _req.filter_by_sql("state = 'Sachsen'")
+    _station_result = _req.filter_by_sql("region = 'Sachsen'")
     stations = _station_result.df.select("station_id", "latitude", "longitude")
 
     _frames = []
     with mo.status.progress_bar(total=len(stations), title="Fetching station data …") as _pbar:
-        for _r in _station_result.values.query():
+        for _r in _station_result.values().query():
             _frames.append(
                 _r.df.select(
                     pl.col("station_id"),
-                    pl.col("date").dt.replace_time_zone(None).cast(pl.Date).alias("date"),
+                    pl.col("timestamp").dt.replace_time_zone(None).cast(pl.Date).alias("date"),
                     pl.col("value"),
                     pl.col("parameter"),
                 )
@@ -172,11 +175,11 @@ def _(DwdObservationRequest, mo, parameter_picker, pl):
 @app.cell
 def _(DwdObservationRequest, mo, parameter_picker, stations):
     _DATASET = {
-        "precipitation_height": "more_precip",
+        "precipitation_amount": "more_precip",
         "temperature_air_mean_2m": "climate_summary",
     }
     _DEVICE_KEYWORD = {
-        "precipitation_height": "Niederschlag",
+        "precipitation_amount": "Niederschlag",
         "temperature_air_mean_2m": "Temperatur",
     }
     _param = parameter_picker.value
@@ -189,15 +192,15 @@ def _(DwdObservationRequest, mo, parameter_picker, stations):
     with mo.status.progress_bar(total=len(_sids), title="Fetching station histories …") as _pbar:
         for _sid in _sids:
             try:
-                _item = next(_req.filter_by_station_id(_sid).history.query(), None)
+                _item = next(_req.filter_by_station_id(_sid).history().query(), None)
             except (UnicodeDecodeError, StopIteration, OSError):
                 _item = None
             if _item is not None:
                 _hist = _item.history
                 _event_years = set(
-                    [g.start_date.year for g in _hist.geography if g.start_date]
-                    + [d.start_date.year for d in _hist.device if d.start_date and _kw in (d.method or "")]
-                    + [o.start_date.year for o in _hist.name.operator if o.start_date]
+                    [g.valid_from.year for g in _hist.geography if g.valid_from]
+                    + [d.valid_from.year for d in _hist.device if d.valid_from and _kw in (d.method or "")]
+                    + [o.valid_from.year for o in _hist.name.operator if o.valid_from]
                 )
                 station_histories[_sid] = _event_years
                 if _event_years:
@@ -230,7 +233,7 @@ def _(
     values,
 ):
     _MODE = {
-        "precipitation_height": "ratio",
+        "precipitation_amount": "ratio",
         "temperature_air_mean_2m": "difference",
     }
     _TEST_MAP = {
@@ -504,15 +507,15 @@ def _(DwdObservationRequest, detection, mo, parameter_picker, pl, station_picker
     if _sid is not None:
         _MATCH_WINDOW = 3  # ± years
         _DATASET = {
-            "precipitation_height": "more_precip",
+            "precipitation_amount": "more_precip",
             "temperature_air_mean_2m": "climate_summary",
         }
         _DEVICE_KEYWORD = {
-            "precipitation_height": "Niederschlag",
+            "precipitation_amount": "Niederschlag",
             "temperature_air_mean_2m": "Temperatur",
         }
         _DEVICE_LABEL = {
-            "precipitation_height": "Precipitation instruments",
+            "precipitation_amount": "Precipitation instruments",
             "temperature_air_mean_2m": "Temperature instruments",
         }
 
@@ -533,7 +536,7 @@ def _(DwdObservationRequest, detection, mo, parameter_picker, pl, station_picker
             _req = DwdObservationRequest(parameters=[("annual", _DATASET[_param], _param)])
             _sr = _req.filter_by_station_id(_sid)
             try:
-                _hist_item = next(_sr.history.query(), None)
+                _hist_item = next(_sr.history().query(), None)
             except UnicodeDecodeError:
                 _hist_item = None
                 _decode_error = True
@@ -555,12 +558,12 @@ def _(DwdObservationRequest, detection, mo, parameter_picker, pl, station_picker
 
             _geo_rows = [
                 {
-                    "from": g.start_date.date() if g.start_date else None,
-                    "to": g.end_date.date() if g.end_date else None,
+                    "from": g.valid_from.date() if g.valid_from else None,
+                    "to": g.valid_to.date() if g.valid_to else None,
                     "latitude": round(g.latitude, 4),
                     "longitude": round(g.longitude, 4),
-                    "height_m": g.station_height,
-                    "break_match": _match(g.start_date.year if g.start_date else None),
+                    "height_m": g.station_elevation,
+                    "break_match": _match(g.valid_from.year if g.valid_from else None),
                 }
                 for g in _hist.geography
             ]
@@ -568,11 +571,11 @@ def _(DwdObservationRequest, detection, mo, parameter_picker, pl, station_picker
             _kw = _DEVICE_KEYWORD[_param]
             _dev_rows = [
                 {
-                    "from": d.start_date.date() if d.start_date else None,
-                    "to": d.end_date.date() if d.end_date else None,
+                    "from": d.valid_from.date() if d.valid_from else None,
+                    "to": d.valid_to.date() if d.valid_to else None,
                     "device": d.device_type,
                     "method": d.method,
-                    "break_match": _match(d.start_date.year if d.start_date else None),
+                    "break_match": _match(d.valid_from.year if d.valid_from else None),
                 }
                 for d in _hist.device
                 if _kw in (d.method or "")
@@ -580,10 +583,10 @@ def _(DwdObservationRequest, detection, mo, parameter_picker, pl, station_picker
 
             _op_rows = [
                 {
-                    "from": o.start_date.date() if o.start_date else None,
-                    "to": o.end_date.date() if o.end_date else None,
+                    "from": o.valid_from.date() if o.valid_from else None,
+                    "to": o.valid_to.date() if o.valid_to else None,
                     "operator": o.operator_name,
-                    "break_match": _match(o.start_date.year if o.start_date else None),
+                    "break_match": _match(o.valid_from.year if o.valid_from else None),
                 }
                 for o in _hist.name.operator
             ]
@@ -913,7 +916,7 @@ def _(chart_station_picker, mo, parameter_picker, pl, result, show_trendlines):
         _chart_out = mo.md(f"*No homogenization result for station {_sid}.*")
     else:
         _y_label = {
-            "precipitation_height": "Annual precipitation (mm)",
+            "precipitation_amount": "Annual precipitation (mm)",
             "temperature_air_mean_2m": "Mean annual temperature (°C)",
         }[parameter_picker.value]
 
