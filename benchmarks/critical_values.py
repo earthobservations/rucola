@@ -18,7 +18,7 @@ Seeded, takes about 15 seconds.
 
 from __future__ import annotations
 
-import numpy as np
+import numpy as np  # ty: ignore[unresolved-import]
 import polars as pl
 
 from rucola import BuishandTest, EasterlingPetersonTest, SNHTTest, StarsTest, WorsleyTest
