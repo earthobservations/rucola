@@ -36,6 +36,7 @@ Both **ratio** (multiplicative, for precipitation) and **difference** (additive,
 ```bash
 pip install rucola           # core (Polars + CSV)
 pip install rucola[duckdb]   # with DuckDB support
+pip install rucola[tqdm]     # with progress bar support
 ```
 
 ## Quick start
@@ -60,9 +61,9 @@ print(result.corrections)
 | Table | Required columns |
 |---|---|
 | `stations` | `station_id`, `latitude`, `longitude` |
-| `values` | `station_id`, `date`, `value`, `parameter` |
+| `values` | `station_id`, `date`, `value` |
 
-Values must be at **annual resolution** and pre-filtered to a **single parameter**.
+Values must be at **annual resolution** and pre-filtered to a **single parameter**. A `parameter` column in `values` is optional; if present, it must hold only one distinct value.
 
 ### Loaders
 

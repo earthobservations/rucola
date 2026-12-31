@@ -1,7 +1,7 @@
 # Documentation site, built with Zensical (https://zensical.org/docs/setup/basics/)
 [project]
 site_name = "rucola"
-site_description = "Climate station data homogenization implementing the González-Rouco et al. (2001) six-step SNHT procedure"
+site_description = "Climate station data homogenization implementing the González-Rouco et al. (2001) six-step procedure with six pluggable breakpoint tests"
 site_url = "https://earthobservations.github.io/rucola/"
 repo_url = "https://github.com/earthobservations/rucola"
 repo_name = "earthobservations/rucola"

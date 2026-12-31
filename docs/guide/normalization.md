@@ -28,9 +28,9 @@ For each station and each procedure step where a break was detected, normalizati
 6. **Magnitude filter** — `min_correction_magnitude` discards trivially small corrections (`|factor − 1|` in ratio mode, `|factor|` in difference mode).
 7. **Predicate** — an optional `BreakPredicate` expression that can inspect all break properties and return `True` (accept) or `False` (discard).
 
-After filtering, corrections are sorted by break year and capped at `max_corrections_per_station`.
+After filtering, corrections are sorted by break year and capped at `max_corrections_per_station` (default: **2**). The earliest breaks are kept and any further ones are dropped without a warning.
 
-**Overrides bypass the entire pipeline.** Stations listed in `overrides` skip detection and all filters; their corrections are applied exactly as specified.
+**Overrides bypass the filters, but not the cap.** For stations listed in `overrides`, the detected breaks and all the filters above are ignored and your `(break_year, factor)` pairs are used instead. They are still sorted by break year and capped at `max_corrections_per_station`, so with the default of 2 a third override is silently dropped. Raise the cap if a station needs more.
 
 ---
 
@@ -93,12 +93,16 @@ A `BreakPredicate` is a callable object that receives a [`BreakInfo`][rucola.Bre
 |---|---|
 | `YearBetween(min=, max=)` | break year is within `[min, max]` (both bounds optional, inclusive) |
 | `StationIn(station_ids)` | station ID is in the whitelist |
-| `StepIn(steps)` | break was detected at one of the given procedure steps |
-| `MagnitudeAbove(threshold)` | correction magnitude exceeds the threshold |
+| `StepIn(steps)` | break was detected at one of the given procedure steps (1, 2, 4, 5, 61, 62) |
+| `MagnitudeAbove(threshold)` | correction magnitude is strictly greater than the threshold |
 | `TestSignificant(test_name)` | the named test flagged the series as significant |
-| `SignalAbove(threshold)` | maximum relative signal across all tests exceeds the threshold |
+| `SignalAbove(threshold)` | maximum relative signal across all tests is strictly greater than the threshold |
 | `NSignificantAbove(n)` | at least `n` tests are significant (absolute count) |
 | `NeighborCountAbove(n)` | at least `n` reference stations were used to build the reference series |
+
+Note that the `*Above` predicates differ at the boundary: `MagnitudeAbove` and `SignalAbove` are strict (`>`), while `NSignificantAbove` and `NeighborCountAbove` mean "at least `n`" (`>=`).
+
+`StepIn` matches the internal step number of a detection. Step 6 runs two passes, recorded as `61` (6a) and `62` (6b), so `StepIn({6})` matches nothing; use `StepIn({61, 62})`. Step 3 only classifies and records no detections, so `StepIn({3})` matches nothing either.
 
 ```python
 from rucola import (
@@ -113,7 +117,7 @@ YearBetween(min=1960, max=2010)    # both bounds
 
 StationIn({"S1", "S3", "S7"})     # frozenset or set
 
-StepIn({3, 4, 5})                  # only trust later, more reliable steps
+StepIn({4, 5, 61, 62})             # only trust later, more reliable steps
 
 MagnitudeAbove(threshold=0.05)     # ratio: |factor − 1| > 0.05
                                    # difference: |factor| > 0.05
@@ -121,7 +125,7 @@ MagnitudeAbove(threshold=0.05)     # ratio: |factor − 1| > 0.05
 TestSignificant("snht")            # only if the SNHT was significant
 TestSignificant("buishand")
 
-SignalAbove(threshold=1.5)         # signal must be 1.5× the critical value
+SignalAbove(threshold=1.5)         # signal must be above 1.5× the critical value
                                    # (stricter than the binary 95 % threshold)
 
 NSignificantAbove(n=2)             # at least 2 tests must be significant
@@ -183,7 +187,7 @@ NormalizationConfig(
 
 ### Overrides and predicates
 
-`overrides` bypass the predicate entirely. When a station is listed in `overrides`, its corrections are applied exactly as specified — no consensus check, no predicate, no magnitude filter.
+`overrides` bypass the predicate entirely. When a station is listed in `overrides`, no consensus check, predicate or magnitude filter is applied to its corrections. The `max_corrections_per_station` cap still is.
 
 ```python
 NormalizationConfig(
@@ -228,3 +232,14 @@ NormalizationConfig(
 ```
 
 Overrides replace all algorithmic detections for the named station. Other stations are unaffected.
+
+`max_corrections_per_station` (default: 2) also limits overrides: only the earliest breaks are applied, and the rest are silently dropped. To apply more, raise the cap. It is a global setting, so it also raises the limit for detected breaks at other stations:
+
+```python
+NormalizationConfig(
+    max_corrections_per_station=3,
+    overrides={
+        "S3": [(1955, 1.08), (1970, 0.95), (1990, 1.07)],
+    },
+)
+```

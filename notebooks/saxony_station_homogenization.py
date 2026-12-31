@@ -30,8 +30,8 @@ def _(mo):
 
         This notebook applies the [González-Rouco et al. (2001)](https://doi.org/10.1175/1520-0442(2001)014<0964:QCAHOP>2.0.CO;2)
         six-step homogenization procedure to annual climate records from all DWD stations
-        in the German federal state of Saxony. Five breakpoint tests are run in consensus:
-        SNHT, Buishand, Pettitt, Worsley likelihood ratio, and Easterling–Peterson.
+        in the German federal state of Saxony. Six breakpoint tests are run in consensus by default:
+        SNHT, Buishand, Pettitt, Worsley likelihood ratio, Easterling–Peterson, and STARS.
 
         The workflow has three stages:
 
@@ -748,9 +748,10 @@ result = detection.normalize(
             "Alternative normalisation recipes — manual overrides": mo.md(
                 """
 Use when the station history tables above confirm a break that the algorithm missed,
-placed in the wrong year, or got the wrong factor for. Overrides bypass detection and
-all predicates for the named station. Add `detection, NormalizationConfig` to the cell's
-parameter list.
+placed in the wrong year, or got the wrong factor for. Overrides replace the detected
+breaks and bypass all predicates for the named station, but `max_corrections_per_station`
+(default: 2) still applies, so raise it for more. Add `detection, NormalizationConfig` to
+the cell's parameter list.
 
 ```python
 # Single station — one confirmed relocation

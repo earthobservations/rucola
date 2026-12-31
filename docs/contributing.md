@@ -42,7 +42,7 @@ poe zizmor            # audit GitHub Actions workflows
 src/rucola/
 ├── __init__.py          # Rucola, RunConfig — public API and 6-step procedure
 ├── _algorithms.py       # haversine, Q-series, neighbor selection, correction
-├── _homogeneity.py      # SNHT, Buishand, Pettitt, Worsley, Easterling-Peterson
+├── _homogeneity.py      # SNHT, Buishand, Pettitt, Worsley, Easterling-Peterson, STARS
 ├── _normalization.py    # NormalizationConfig, Normalizer
 ├── _preprocessing.py    # winsorize_outliers, compute_annual_totals/means
 └── _results.py          # DetectionResult, HomogenizationResult, serialization
