@@ -172,8 +172,8 @@ from rucola import NormalizationConfig
 
 result = detection.normalize(
     NormalizationConfig(
-        consensus="majority",       # require >50 % of tests to agree
-        tiebreak="strongest_signal",
+        consensus="majority",       # require >50 % of tests to agree ...
+        tiebreak="skip",            # ... "strongest_signal" (default) accepts any one test
         break_window_years=3,
         min_correction_magnitude=0.02,
     )
@@ -187,7 +187,7 @@ Predicates let you filter which detected breaks are actually applied during norm
 ```python
 from rucola import (
     NormalizationConfig,
-    YearBetween, StationIn, StepIn,
+    YearBetween, StationIn,
     MagnitudeAbove, SignalAbove,
     NSignificantAbove, NeighborCountAbove,
 )

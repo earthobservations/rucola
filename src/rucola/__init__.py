@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from numbers import Integral
 from typing import TYPE_CHECKING, Any, Self, get_args
 
@@ -27,14 +27,14 @@ from rucola._algorithms import (
     select_neighbors,
 )
 from rucola._homogeneity import (
-    BuishandTest,  # noqa: F401
-    EasterlingPetersonTest,  # noqa: F401
+    BuishandTest,
+    EasterlingPetersonTest,
     HomogenizationTest,
-    PettittTest,  # noqa: F401
+    PettittTest,
     SNHTTest,
-    StarsTest,  # noqa: F401
+    StarsTest,
     TestResult,
-    WorsleyTest,  # noqa: F401
+    WorsleyTest,
 )
 from rucola._normalization import (  # noqa: F401, TC001
     BreakInfo,
@@ -58,7 +58,10 @@ from rucola._results import (
     HomogenizationResult,  # noqa: F401
     StationDetection,
     StationResult,  # noqa: F401
+    _package_version,
+    _plain,
 )
+from rucola._significance import RankBy, p_value, strongest  # noqa: F401
 from rucola.preprocessing import (  # noqa: F401
     compute_annual_means,
     compute_annual_totals,
@@ -72,6 +75,32 @@ _MIN_OVERLAP_YEARS = 3  # two points always correlate with r = ±1
 _MIN_TEST_VALUES = 4  # the tests report no break for shorter series
 _LAT_MIN, _LAT_MAX = -90.0, 90.0
 _LON_MIN, _LON_MAX = -180.0, 180.0
+_BUILTIN_TESTS = {
+    t.__name__: t for t in (SNHTTest, BuishandTest, PettittTest, WorsleyTest, EasterlingPetersonTest, StarsTest)
+}
+_RUNTIME_ONLY = ("progress", "on_step")  # not part of what a run computes
+
+
+def _test_to_dict(test: HomogenizationTest) -> dict:
+    d: dict = {"class": type(test).__name__}
+    # A custom test need not have the attributes of the base class, or numbers in them
+    for key in ("alpha", "min_years_from_end", "min_relative_signal"):
+        value = _plain(getattr(test, key, None))
+        if value is None or isinstance(value, int | float | str):
+            d[key] = value
+    if isinstance(test, StarsTest):
+        d["l"] = _plain(test.l)
+    return d
+
+
+def _test_from_dict(d: dict) -> HomogenizationTest:
+    kwargs = dict(d)
+    name = kwargs.pop("class")
+    if name not in _BUILTIN_TESTS:
+        msg = f"Cannot rebuild the test {name!r}; only {sorted(_BUILTIN_TESTS)} can be loaded."
+        raise ValueError(msg)
+    return _BUILTIN_TESTS[name](**kwargs)
+
 
 # ---------------------------------------------------------------------------
 # Internal state tracking across the 6-step procedure
@@ -147,6 +176,21 @@ class RunConfig:
         most ``max_neighbors``.
     max_distance_km :
         Search radius for neighbors in km. ``None`` disables the filter.
+    break_window_years :
+        With several tests: the tests counted for ``run_consensus`` must put
+        their break years within this many years of each other. The break year
+        is then taken from the largest such group. ``None`` (default) counts
+        every test that finds a break, whatever the year. With a window, a
+        station with two breaks can be classified homogeneous because the tests
+        each find a different one.
+    rank_by :
+        With several tests: which one gives the break year. ``"relative_signal"``
+        (default) takes the highest statistic relative to its critical value,
+        which favors some tests, above all SNHT. ``"p_value"`` takes the smallest
+        :func:`~rucola.p_value`, which is comparable between tests, but in
+        simulations it located breaks clearly less accurately when Pettitt was
+        combined with SNHT or Worsley. It helped only for Buishand with
+        Pettitt, without either of them.
     station_ids :
         Report only these stations. All stations are still processed and remain
         available as references, so a station's result is the same as in a run
@@ -177,6 +221,33 @@ class RunConfig:
     correlation_method: CorrelationMethod = "raw"
     min_overlap_years: int = 10
     min_neighbors: int = 1
+    break_window_years: int | None = None
+    rank_by: RankBy = "relative_signal"
+
+    def to_dict(self) -> dict:
+        """Serialise to a JSON-compatible dict, without ``progress`` and ``on_step``.
+
+        ``tests`` lists the tests that run, so the default appears as SNHT.
+        """
+        d = {f.name: _plain(getattr(self, f.name)) for f in fields(self) if f.name not in _RUNTIME_ONLY}
+        d["tests"] = [_test_to_dict(t) for t in self.tests or [SNHTTest()]]
+        d["station_ids"] = None if d["station_ids"] is None else [str(s) for s in d["station_ids"]]
+        return d
+
+    @classmethod
+    def from_dict(cls, d: dict) -> RunConfig:
+        """Deserialise from a dict produced by to_dict. Missing keys keep their default.
+
+        Only the built-in tests can be rebuilt.
+        """
+        unknown = sorted(set(d) - ({f.name for f in fields(cls)} - set(_RUNTIME_ONLY)))
+        if unknown:
+            msg = f"Unknown RunConfig key(s): {unknown}"
+            raise ValueError(msg)
+        kwargs = dict(d)
+        if kwargs.get("tests") is not None:
+            kwargs["tests"] = [_test_from_dict(t) for t in kwargs["tests"]]
+        return cls(**kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -343,9 +414,9 @@ class Rucola:
 
           Step 1 – First assessment.  ALL vs ALL.
                    → groups H1 (homogeneous) and I1 (inhomogeneous).
-                   Corrections applied to I1.
+                   I1 is corrected for use as reference only.
 
-          Step 2 – Adjusted references.  ALL vs (H1 + corrected I1).
+          Step 2 – Adjusted references.  Original ALL vs (H1 + corrected I1).
                    → groups H2, I2.
                    Corrections applied to I2.
 
@@ -356,18 +427,20 @@ class Rucola:
                    → groups H4, HC4, I4, IC4.
                    Corrections applied to I4.
 
-          Step 5 – Last single-break corrections.  I4 vs (H4 + HC4).
+          Step 5 – Test the corrected I4 series.  corr(I4) vs (H4 + HC4).
                    → groups HC5, IC5.
 
           Step 6 – Double-break correction.  (IC4 + IC5) vs (H4 + HC4 + HC5).
+                   From the original series, discarding the earlier correction.
                    Two-pass: first correct the later break on the post-first-break
                    sub-series, then correct the earlier break on the full series.
-                   → groups HCC6 or ICC6.
+                   → groups HCC6 or ICC6. If the passes do not give two
+                   corrections, the one of step 2 or 4 is kept (IC4, IC5).
 
         A station that cannot be tested at a step (fewer than ``min_neighbors``
         neighbors in the pool, or a Q-series too short for the tests) does not
         join that step's homogeneous references. It is labelled UNTESTABLE
-        unless a later step tests it; at step 6 it stays ICC6.
+        unless a later step tests it; at step 6 it stays IC4 or IC5.
 
         Parameters
         ----------
@@ -383,6 +456,12 @@ class Rucola:
         """
         cfg = config or RunConfig()
         self._check_neighbor_options(cfg)
+        if cfg.rank_by not in get_args(RankBy):
+            msg = f"rank_by must be one of {get_args(RankBy)}, got {cfg.rank_by!r}."
+            raise ValueError(msg)
+        if cfg.break_window_years is not None and cfg.break_window_years < 0:
+            msg = f"break_window_years must be None or >= 0, got {cfg.break_window_years!r}."
+            raise ValueError(msg)
         self._check_station_ids(cfg.station_ids)
 
         _pbar: Any = None
@@ -471,8 +550,8 @@ class Rucola:
 
         _dist_cache = build_distance_cache(self.stations) if cfg.max_distance_km is not None else None
 
-        def correlations(wide: pl.DataFrame) -> dict[str, dict[str, float]]:
-            return build_correlation_cache(wide, cfg.min_overlap_years, cfg.correlation_method)
+        def correlations(wide: pl.DataFrame, for_ids: list[str] | None = None) -> dict[str, dict[str, float]]:
+            return build_correlation_cache(wide, cfg.min_overlap_years, cfg.correlation_method, for_ids)
 
         def neighbors_for(
             cid: str, wide: pl.DataFrame, ref_ids: set[str], corr_cache: dict[str, dict[str, float]]
@@ -503,8 +582,19 @@ class Rucola:
         # "any" / "strongest_signal" — at detection time both require at least one inhomogeneous test
         n_required = {"unanimous": n_tests, "majority": n_tests // 2 + 1}.get(cfg.run_consensus, 1)
 
+        def _agreeing(tr_list: list[TestResult]) -> list[TestResult]:
+            """Return the tests that find a break, with a window those that agree on the year."""
+            sig = [tr for t, tr in zip(_tests, tr_list, strict=False) if t.is_inhomogeneous(tr)]
+            window = cfg.break_window_years
+            if window is None or not sig:
+                return sig
+            groups = [[r for r in sig if 0 <= r.break_year - first.break_year <= window] for first in sig]
+            size = max(len(g) for g in groups)
+            best = strongest((strongest(g, cfg.rank_by) for g in groups if len(g) == size), cfg.rank_by)
+            return next(g for g in groups if len(g) == size and best in g)
+
         def _meets_consensus(tr_list: list[TestResult]) -> bool:
-            return sum(1 for t, tr in zip(_tests, tr_list, strict=False) if t.is_inhomogeneous(tr)) >= n_required
+            return len(_agreeing(tr_list)) >= n_required
 
         def _can_test(q: pl.Series) -> bool:
             """Whether enough tests could find a break in q to reach consensus."""
@@ -512,27 +602,32 @@ class Rucola:
             return sum(n >= max(_MIN_TEST_VALUES, 2 * t.min_years_from_end) for t in _tests) >= n_required
 
         def _resolve_break(tr_list: list[TestResult]) -> int | None:
-            sig = [tr for t, tr in zip(_tests, tr_list, strict=False) if t.is_inhomogeneous(tr)]
-            if not sig:
-                return None
-            return max(sig, key=lambda r: r.relative_signal).break_year
+            sig = _agreeing(tr_list)
+            return strongest(sig, cfg.rank_by).break_year if sig else None
 
         def run_tests_for(
             test_ids: list[str],
             ref_ids: set[str],
             step: int,
+            adjusted: dict[str, pl.Series] | None = None,
         ) -> dict[str, tuple[list[TestResult], list[NeighborInfo], pl.Series]]:
             """Run all tests for each station; store results in state.
 
-            Stations that cannot be tested are missing from the returned dict.
+            ``adjusted`` replaces the series of these stations where they serve
+            as references, but not where they are tested. Stations that cannot
+            be tested are missing from the returned dict.
             """
-            wide = build_wide()
-            _corr_cache = correlations(wide)
+            current = build_wide()
+            reference = current
+            if adjusted:
+                reference = current.with_columns(s.alias(sid) for sid, s in adjusted.items())
+            _corr_cache = None if adjusted else correlations(current)
             results: dict[str, tuple[list[TestResult], list[NeighborInfo], pl.Series]] = {}
             for cid in test_ids:
-                if cid not in wide.columns:
+                if cid not in current.columns:
                     continue
-                nbrs = neighbors_for(cid, wide, ref_ids, _corr_cache)
+                wide = reference.with_columns(current[cid]) if adjusted else current
+                nbrs = neighbors_for(cid, wide, ref_ids, _corr_cache or correlations(wide, [cid]))
                 if not nbrs:
                     continue
                 ref = build_reference_series(wide, nbrs, cfg.mode)
@@ -548,8 +643,13 @@ class Rucola:
             test_results: dict[str, tuple[list[TestResult], list[NeighborInfo], pl.Series]],
             ids_to_correct: set[str],
             step: int,
+            *,
+            apply: bool = True,
         ) -> None:
-            """Apply correction if any test detects inhomogeneity; store DetectionRecord."""
+            """Apply correction if any test detects inhomogeneity; store DetectionRecord.
+
+            With ``apply=False`` the break is only recorded.
+            """
             for cid in ids_to_correct:
                 if cid not in test_results:
                     continue
@@ -557,20 +657,23 @@ class Rucola:
                 is_inh = _meets_consensus(tr_list)
                 break_year = _resolve_break(tr_list)
                 neutral = 1.0 if cfg.mode == "ratio" else 0.0
+                applied = apply and is_inh and break_year is not None
                 if is_inh and break_year is not None:
                     f = compute_correction_factor(q, years, break_year, cfg.mode)
+                else:
+                    f = neutral
+                if applied:
                     states[cid].annual_current = apply_correction(
                         states[cid].annual_current, years, break_year, f, cfg.mode
                     )
                     states[cid].corrections.append(CorrectionRecord(step=step, break_year=break_year, factor=f))
-                else:
-                    f = neutral
                 states[cid].detections_by_step[step] = DetectionRecord(
                     step=step,
                     break_year=break_year,
                     factor=f,
                     test_results=tr_list,
-                    was_applied=is_inh,
+                    was_applied=applied,
+                    q_series=q.to_list() if applied else None,
                 )
 
         # A station that could not be tested at a step is UNTESTABLE, not
@@ -601,12 +704,20 @@ class Rucola:
         r1 = run_tests_for(candidate_ids, all_ids, step=1)
         h1, i1 = classify(candidate_ids, r1, ("H1", "I1"))
 
-        correct_stations(r1, i1, step=1)
+        # The step 1 corrections only improve the reference series of step 2
+        correct_stations(r1, i1, step=1, apply=False)
+        adjusted1: dict[str, pl.Series] = {}
+        for sid in i1:
+            record = states[sid].detections_by_step[1]
+            if record.break_year is not None:
+                adjusted1[sid] = apply_correction(
+                    states[sid].annual_current, years, record.break_year, record.factor, cfg.mode
+                )
         _advance(2, f"step 2/6 — {len(candidate_ids)} stations vs corrected pool")
 
         # ── Step 2 ────────────────────────────────────────────────────────
-        ref2 = h1 | i1  # i1 now corrected in states
-        r2 = run_tests_for(candidate_ids, ref2, step=2)
+        ref2 = h1 | i1
+        r2 = run_tests_for(candidate_ids, ref2, step=2, adjusted=adjusted1)
         h2, i2 = classify(candidate_ids, r2, ("H2", "I2"))
 
         correct_stations(r2, i2, step=2)
@@ -629,6 +740,8 @@ class Rucola:
         hc4, ic4 = classify(list(corrected_i2), r4, ("HC4", "IC4"))
 
         correct_stations(r4, i4, step=4)
+        # Only recorded: this break decides where step 6 starts for IC4
+        correct_stations(r4, ic4, step=4, apply=False)
         _advance(5, f"step 5/6 — {len(i4)} remaining inhomogeneous stations")
 
         # ── Step 5 ────────────────────────────────────────────────────────
@@ -636,16 +749,15 @@ class Rucola:
         r5 = run_tests_for(list(i4), ref5, step=5)
         hc5, ic5 = classify(list(i4), r5, ("HC5", "IC5"))
 
-        # Only i4 stations meeting consensus get a correction; IC5 (failed consensus) do not.
-        correct_stations(r5, i4, step=5)
+        # Step 5 tests the corrected I4 series. A further break is not corrected
+        # here: those stations (IC5) go to step 6.
+        correct_stations(r5, i4, step=5, apply=False)
         _advance(6, f"step 6/6 — double-break correction for {len(ic4 | ic5)} stations")
 
         # ── Step 6 ────────────────────────────────────────────────────────
-        # For IC4 and IC5: two-break correction.
-        # Pass 6a: omit data before first known break, test post-break sub-series.
+        # For IC4 and IC5: two-break correction, starting again from the original series.
+        # Pass 6a: omit data before the earlier known break, test post-break sub-series.
         # Pass 6b: with the second break corrected, test full series for first break.
-        _corr_cache_6b = correlations(build_wide())
-
         double_break_ids = ic4 | ic5
         ref6 = h4 | hc4 | hc5
 
@@ -653,14 +765,28 @@ class Rucola:
 
         for cid in double_break_ids:
             state = states[cid]
-            if not state.corrections:
+            # The correction applied so far, and the further break found after it
+            further = r5[cid] if cid in ic5 else r4[cid]
+            known = [c.break_year for c in state.corrections]
+            if (year := _resolve_break(further[0])) is not None:
+                known.append(year)
+            if not known:
                 continue
-            first_break = state.corrections[0].break_year
+            first_break = min(known)
 
             # find the index in years where the post-first-break segment starts
             start_idx = next((i for i, y in enumerate(years_list) if y >= first_break), None)
             if start_idx is None or (len(years_list) - start_idx) < 2 * min_years_from_end:
                 continue
+
+            # Both corrections are estimated here, on the original series. What was
+            # applied so far is kept in case the two passes do not find two breaks.
+            prior_series, prior_corrections = state.annual_current, list(state.corrections)
+            prior_records = {s: (r.was_applied, r.q_series) for s, r in state.detections_by_step.items()}
+            state.annual_current = state.annual_original
+            state.corrections.clear()
+            for record in state.detections_by_step.values():
+                record.was_applied, record.q_series = False, None
 
             # --- 6a: test only the post-first-break portion ---
             _wide_cols = set(build_wide().columns)
@@ -668,7 +794,7 @@ class Rucola:
                 {"year": years_list[start_idx:]}
                 | {sid: states[sid].annual_current[start_idx:].to_list() for sid in candidate_ids if sid in _wide_cols},
             )
-            nbrs6a = neighbors_for(cid, partial_wide, ref6, correlations(partial_wide))
+            nbrs6a = neighbors_for(cid, partial_wide, ref6, correlations(partial_wide, [cid]))
             ref_6a = build_reference_series(partial_wide, nbrs6a, cfg.mode)
             q_6a = compute_q_series(partial_wide[cid], ref_6a, cfg.mode)
             if nbrs6a and _can_test(q_6a):
@@ -695,41 +821,50 @@ class Rucola:
                     factor=f_6a,
                     test_results=tr_6a,
                     was_applied=inh_6a,
+                    q_series=[None] * start_idx + q_6a.to_list() if inh_6a else None,
                 )
 
             # --- 6b: test full series to correct the first break ---
             wide6b = build_wide()
-            nbrs6b = neighbors_for(cid, wide6b, ref6, _corr_cache_6b)
+            # With the correlations of the series as corrected in 6a
+            nbrs6b = neighbors_for(cid, wide6b, ref6, correlations(wide6b, [cid]))
             ref_6b = build_reference_series(wide6b, nbrs6b, cfg.mode)
             q_6b = compute_q_series(wide6b[cid], ref_6b, cfg.mode)
-            if not nbrs6b or not _can_test(q_6b):
-                states[cid].group = "ICC6"
-                continue
-
-            tr_6b = [t.detect(q_6b, years) for t in _tests]
-            states[cid].neighbors_by_step[62] = nbrs6b
-            inh_6b = _meets_consensus(tr_6b)
-            br_6b = _resolve_break(tr_6b)
-            neutral = 1.0 if cfg.mode == "ratio" else 0.0
-            if inh_6b and br_6b is not None:
-                f_6b = compute_correction_factor(q_6b, years, br_6b, cfg.mode)
-                states[cid].annual_current = apply_correction(
-                    states[cid].annual_current,
-                    years,
-                    br_6b,
-                    f_6b,
-                    cfg.mode,
+            if nbrs6b and _can_test(q_6b):
+                tr_6b = [t.detect(q_6b, years) for t in _tests]
+                states[cid].neighbors_by_step[62] = nbrs6b
+                inh_6b = _meets_consensus(tr_6b)
+                br_6b = _resolve_break(tr_6b)
+                neutral = 1.0 if cfg.mode == "ratio" else 0.0
+                if inh_6b and br_6b is not None:
+                    f_6b = compute_correction_factor(q_6b, years, br_6b, cfg.mode)
+                    states[cid].annual_current = apply_correction(
+                        states[cid].annual_current,
+                        years,
+                        br_6b,
+                        f_6b,
+                        cfg.mode,
+                    )
+                    states[cid].corrections.append(CorrectionRecord(step=6, break_year=br_6b, factor=f_6b))
+                else:
+                    f_6b = neutral
+                states[cid].detections_by_step[62] = DetectionRecord(
+                    step=62,
+                    break_year=br_6b,
+                    factor=f_6b,
+                    test_results=tr_6b,
+                    was_applied=inh_6b,
+                    q_series=q_6b.to_list() if inh_6b else None,
                 )
-                states[cid].corrections.append(CorrectionRecord(step=6, break_year=br_6b, factor=f_6b))
-            else:
-                f_6b = neutral
-            states[cid].detections_by_step[62] = DetectionRecord(
-                step=62,
-                break_year=br_6b,
-                factor=f_6b,
-                test_results=tr_6b,
-                was_applied=inh_6b,
-            )
+
+            # HCC6 and ICC6 stand for two corrections. With fewer, the correction
+            # of step 2 or 4 stays and so does the label IC4 or IC5.
+            if len(state.corrections) < 2:  # noqa: PLR2004
+                state.annual_current = prior_series
+                state.corrections = prior_corrections
+                for s, record in state.detections_by_step.items():
+                    record.was_applied, record.q_series = prior_records.get(s, (False, None))
+                continue
 
             # --- 6c: re-test the doubly-corrected series — González-Rouco (2001) §3.b.
             # HCC6 means "homogeneous after two corrections"; ICC6 means a residual
@@ -748,11 +883,6 @@ class Rucola:
                 was_applied=False,
             )
             states[cid].group = "ICC6" if still_inh else "HCC6"
-
-        # mark any double-break stations we couldn't fully correct
-        for cid in double_break_ids:
-            if states[cid].group in ("IC4", "IC5"):
-                states[cid].group = "ICC6"
 
         _advance(7, "done")
         if _pbar is not None:
@@ -792,6 +922,8 @@ class Rucola:
             station_detections=station_detections,
             parameter=self.parameter,
             mode=cfg.mode,
+            run_config=cfg.to_dict(),
+            rucola_version=_package_version(),
         )
 
     # ------------------------------------------------------------------

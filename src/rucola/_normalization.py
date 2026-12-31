@@ -2,25 +2,50 @@
 
 from __future__ import annotations
 
+import json
+import warnings
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING, ClassVar, Literal, TypeVar
 
-from rucola._algorithms import CorrectionMode, apply_correction
-from rucola._results import CorrectionRecord, DetectionRecord, HomogenizationResult, StationResult
+import polars as pl
+
+from rucola._algorithms import CorrectionMode, apply_correction, compute_correction_factor
+from rucola._results import (
+    CorrectionRecord,
+    DetectionRecord,
+    HomogenizationResult,
+    StationResult,
+    _package_version,
+    _plain,
+)
+from rucola._significance import strength
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Set as AbstractSet
 
-    from rucola._algorithms import NeighborInfo
+    from rucola._algorithms import GroupLabel
     from rucola._homogeneity import TestResult
-    from rucola._results import DetectionResult
+    from rucola._results import DetectionResult, StationDetection
 
 ConsensusRule = Literal["unanimous", "majority", "any", "strongest_signal"]
 Tiebreak = Literal["strongest_signal", "skip"]
 
 _STEP_6C_DIAGNOSTIC = 63  # post-correction re-test; never applied as a correction
+_STEP_6_PASSES = (61, 62)  # recorded as step 6 in corrections
+_STEP_5 = 5  # only the stations corrected at step 4 are tested there
+
+# Label of a corrected station when some of the breaks run() corrected are left in
+_INCOMPLETE_GROUPS: dict[GroupLabel, GroupLabel] = {
+    "H1": "IC4",
+    "H2": "IC3",
+    "HC3": "IC3",
+    "H4": "IC4",
+    "HC4": "IC4",
+    "HC5": "IC5",
+    "HCC6": "ICC6",
+}
 
 # ---------------------------------------------------------------------------
 # BreakInfo — context passed to predicates
@@ -36,9 +61,11 @@ class BreakInfo:
     station_id :
         The station being evaluated.
     break_year :
-        Consensus break year resolved from the test results.
+        Year the correction would be applied at: the year ``run()`` used, unless
+        the filters leave no test supporting it.
     factor :
-        Correction factor (ratio: multiplicative; difference: additive).
+        Correction factor (ratio: multiplicative; difference: additive). It is
+        re-estimated if an earlier correction of the station was rejected.
     step :
         Procedure step at which this break was detected: 1, 2, 4, 5, or 61 / 62
         for the two passes of step 6.
@@ -88,7 +115,7 @@ class BreakPredicate(ABC):
     >>> from rucola import YearBetween, StationIn
     >>> p = YearBetween(min=1960, max=2010) & StationIn({"S1", "S3"})
     >>> p2 = YearBetween(min=1950, max=1960) | YearBetween(min=2000, max=2010)
-    >>> p3 = ~StepIn({1, 2})
+    >>> p3 = ~StationIn({"S2"})
 
     """
 
@@ -197,9 +224,9 @@ class StepIn(BreakPredicate):
     Parameters
     ----------
     steps :
-        Set of step numbers to accept: 1, 2, 4, 5, and 61 / 62 for the two passes
-        (6a / 6b) of step 6. ``6`` matches nothing, and neither does ``3``,
-        because step 3 only classifies and records no detections.
+        Set of step numbers to accept: 2, 4, and 61 / 62 for the two passes
+        (6a / 6b) of step 6. ``6`` matches nothing. Neither do ``1``, ``3`` and
+        ``5``, because these steps do not correct the series.
 
     """
 
@@ -450,6 +477,9 @@ class NormalizationConfig:
     consensus :
         How many tests must agree to accept a break.
         ``"unanimous"`` — all tests; ``"majority"`` — more than half;
+        With the default ``tiebreak="strongest_signal"`` these two and
+        ``"any"`` give the same result: one passing test is enough. They differ
+        only with ``tiebreak="skip"``.
         ``"any"`` — at least one; ``"strongest_signal"`` — always use
         the test with the highest relative signal, ignoring the others.
     break_window_years :
@@ -467,18 +497,20 @@ class NormalizationConfig:
         a break (default: 1.0). Should match the value used on the
         :class:`HomogenizationTest` instances during detection.
     max_corrections_per_station :
-        Cap on the number of breaks applied per station (default: 2). Breaks are
-        sorted by year and only the earliest are kept; this includes
-        ``overrides``.
+        Cap on the number of detected breaks applied per station. ``None``
+        (default) applies all that pass the filters, as ``run()`` does. With a
+        cap, the breaks with the strongest evidence are kept (smallest p-value,
+        see :func:`~rucola.p_value`) and their factors are re-estimated without
+        the others. ``overrides`` are not capped.
     predicate :
         Optional :class:`BreakPredicate` (or composed predicate) to filter
         which detected breaks are accepted. Fully serializable.
 
         Example::
 
-            from rucola import YearBetween, StationIn, StepIn
+            from rucola import YearBetween, StationIn
             NormalizationConfig(
-                predicate=YearBetween(min=1960, max=2010) & ~StepIn({1, 2})
+                predicate=YearBetween(min=1960, max=2010) & ~StationIn({"S2"})
             )
 
     min_years_from_end :
@@ -488,9 +520,9 @@ class NormalizationConfig:
     overrides :
         Per-station manual corrections that *replace* the algorithmically
         detected breaks entirely. Dict mapping station_id to a list of
-        ``(break_year, factor)`` tuples. Overrides skip all filters but are
-        still limited by ``max_corrections_per_station``; further ones are
-        silently dropped, so raise the cap if a station needs more.
+        ``(break_year, factor)`` tuples. Every override is applied: they skip
+        all filters and the cap. A station ID that is not in the result raises a
+        warning.
 
     """
 
@@ -499,10 +531,46 @@ class NormalizationConfig:
     tiebreak: Tiebreak = "strongest_signal"
     min_correction_magnitude: float = 0.0
     min_relative_signal: float = 1.0
-    max_corrections_per_station: int = 2
+    max_corrections_per_station: int | None = None
     min_years_from_end: int = 5
     predicate: BreakPredicate | None = None
     overrides: dict[str, list[tuple[int, float]]] | None = None
+
+    def to_dict(self) -> dict:
+        """Serialise to a JSON-compatible dict."""
+        d = {f.name: _plain(getattr(self, f.name)) for f in fields(self) if f.name not in ("predicate", "overrides")}
+        d["predicate"] = None if self.predicate is None else self.predicate.to_dict()
+        d["overrides"] = (
+            None
+            if self.overrides is None
+            else {sid: [[_plain(y), _plain(f)] for y, f in pairs] for sid, pairs in self.overrides.items()}
+        )
+        return d
+
+    @classmethod
+    def from_dict(cls, d: dict) -> NormalizationConfig:
+        """Deserialise from a dict produced by to_dict. Missing keys keep their default."""
+        unknown = sorted(set(d) - {f.name for f in fields(cls)})
+        if unknown:
+            msg = f"Unknown NormalizationConfig key(s): {unknown}"
+            raise ValueError(msg)
+        kwargs = dict(d)
+        if kwargs.get("predicate") is not None:
+            kwargs["predicate"] = BreakPredicate.from_dict(kwargs["predicate"])
+        if kwargs.get("overrides") is not None:
+            kwargs["overrides"] = {sid: [(y, f) for y, f in pairs] for sid, pairs in kwargs["overrides"].items()}
+        return cls(**kwargs)
+
+
+def _recorded(config: NormalizationConfig) -> dict | None:
+    """Return the config as stored with a result, or None if it cannot be written to JSON."""
+    try:
+        d = config.to_dict()
+        json.dumps(d)
+    except (TypeError, ValueError, NotImplementedError):
+        warnings.warn("NormalizationConfig is not serialisable and is not stored with the result.", stacklevel=4)
+        return None
+    return d
 
 
 # ---------------------------------------------------------------------------
@@ -511,7 +579,14 @@ class NormalizationConfig:
 
 
 class Normalizer:
-    """Re-applies detected corrections to the original annual series."""
+    """Re-applies detected corrections to the original annual series.
+
+    Only breaks that ``run()`` corrected can be applied. They are applied in the
+    order of the steps, each factor being relative to the series with the
+    earlier corrections. If one of those is rejected, the later factors are
+    estimated again from the Q-series stored in the detection, against the same
+    reference series.
+    """
 
     def __init__(self, config: NormalizationConfig) -> None:
         """Initialise with a NormalizationConfig."""
@@ -519,123 +594,184 @@ class Normalizer:
 
     def apply(self, result: DetectionResult) -> HomogenizationResult:
         """Apply corrections from result according to config and return HomogenizationResult."""
+        cap = self._cfg.max_corrections_per_station
+        if cap is not None and cap < 0:
+            msg = f"max_corrections_per_station must be None or >= 0, got {cap!r}."
+            raise ValueError(msg)
         mode = result.mode
+        overrides = self._cfg.overrides or {}
+        unknown = sorted(set(overrides) - set(result.station_detections))
+        if unknown:
+            warnings.warn(f"overrides for station(s) not in the result are ignored: {unknown}", stacklevel=3)
+
         station_results: dict[str, StationResult] = {}
-
         for sid, det in result.station_detections.items():
-            annual = det.annual_original
-            years = det.years
-            corrections: list[CorrectionRecord] = []
-
-            if self._cfg.overrides is not None and sid in self._cfg.overrides:
-                accepted = list(self._cfg.overrides[sid])
+            if sid in overrides:
+                # step 0: set by hand, not detected
+                corrections = [CorrectionRecord(step=0, break_year=y, factor=f) for y, f in overrides[sid]]
             else:
-                accepted = self._accepted_corrections(det.detections_by_step, det.neighbors_by_step, mode, sid)
+                corrections = self._select(det, mode)
 
-            accepted.sort(key=lambda x: x[0])
-
-            for break_year, factor in accepted[: self._cfg.max_corrections_per_station]:
-                annual = apply_correction(annual, years, break_year, factor, mode)
-                corrections.append(CorrectionRecord(step=0, break_year=break_year, factor=factor))
+            # In the order of the steps, so that the values are exactly those of run()
+            annual = det.annual_original
+            for c in corrections:
+                annual = apply_correction(annual, det.years, c.break_year, c.factor, mode)
 
             station_results[sid] = StationResult(
                 station_id=sid,
-                group=det.group,
-                corrections=corrections,
+                group=self._group(det, corrections, overridden=sid in overrides),
+                corrections=sorted(corrections, key=lambda c: c.break_year),
                 neighbors_by_step=det.neighbors_by_step,
                 annual_original=det.annual_original,
                 annual_corrected=annual,
-                years=years,
+                years=det.years,
             )
 
-        return HomogenizationResult(station_results=station_results, parameter=result.parameter)
+        return HomogenizationResult(
+            station_results=station_results,
+            parameter=result.parameter,
+            run_config=result.run_config,
+            normalization_config=_recorded(self._cfg),
+            rucola_version=_package_version(),
+            run_rucola_version=result.rucola_version,
+        )
 
-    def _accepted_corrections(
+    @staticmethod
+    def _group(det: StationDetection, corrections: list[CorrectionRecord], *, overridden: bool) -> GroupLabel:
+        """Return the label that holds for the series with these corrections."""
+        applied = sorted((c.break_year, c.factor) for c in corrections)
+        if applied == sorted((c.break_year, c.factor) for c in det.corrections):
+            # Results saved by 0.1.0 label some corrected stations as never corrected
+            return "HC4" if applied and det.group in ("H1", "H2", "H4") else det.group
+        if overridden:
+            return "UNVERIFIED"
+        if det.group in ("UNTESTABLE", "INSUFFICIENT_DATA"):
+            return det.group
+        if not {(c.step, c.break_year) for c in corrections} <= {(c.step, c.break_year) for c in det.corrections}:
+            return "UNVERIFIED"  # a break moved to a year that run() did not test
+        if det.group in ("HCC6", "ICC6") and len(corrections) == 1:
+            # One correction left, so the label run() would give a station with one
+            return "IC5" if _STEP_5 in det.detections_by_step else "IC4"
+        return _INCOMPLETE_GROUPS.get(det.group, det.group) if applied else "I4"
+
+    def _select(self, det: StationDetection, mode: CorrectionMode) -> list[CorrectionRecord]:
+        """Return the detected corrections that pass the filters and the cap, in step order."""
+        detected = {
+            step: rec
+            for step, rec in sorted(det.detections_by_step.items())
+            if step != _STEP_6C_DIAGNOSTIC and rec.was_applied and rec.break_year is not None
+        }
+        allowed = list(detected)
+        cap = self._cfg.max_corrections_per_station
+        while True:
+            applied = self._replay(det, detected, allowed, mode)
+            if cap is None or len(applied) <= cap:
+                break
+            # Keep the strongest; the factors depend on each other, so start over
+            ranked = sorted(applied, key=lambda s: self._evidence(detected[s], applied[s][0]), reverse=True)
+            allowed = sorted(ranked[:cap])
+        return [
+            CorrectionRecord(step=6 if step in _STEP_6_PASSES else step, break_year=year, factor=factor)
+            for step, (year, factor) in applied.items()
+        ]
+
+    def _replay(
         self,
-        detections_by_step: dict[int, DetectionRecord],
-        neighbors_by_step: dict[int, list[NeighborInfo]],
+        det: StationDetection,
+        detected: dict[int, DetectionRecord],
+        allowed: list[int],
         mode: CorrectionMode,
-        station_id: str,
-    ) -> list[tuple[int, float]]:
-        """Return list of (break_year, factor) that pass all filters."""
-        out: list[tuple[int, float]] = []
-        for step in sorted(detections_by_step):
-            if step == _STEP_6C_DIAGNOSTIC:
+    ) -> dict[int, tuple[int, float]]:
+        """Apply the filters step by step and return {step: (break_year, factor)}."""
+        applied: dict[int, tuple[int, float]] = {}
+        for step in allowed:
+            rec = detected[step]
+            year = self._resolve(rec)
+            if year is None:  # rejected
                 continue
-            rec = detections_by_step[step]
-            break_year, factor = self._resolve(rec, mode)
-            if break_year is None:
-                continue
+            in_run = [(r.break_year, r.factor) for s, r in detected.items() if s < step and r.break_year is not None]
+            factor = self._factor(det, rec, year, in_run, list(applied.values()), mode)
             magnitude = abs(factor - 1.0) if mode == "ratio" else abs(factor)
             if magnitude < self._cfg.min_correction_magnitude:
                 continue
             if self._cfg.predicate is not None:
                 info = BreakInfo(
-                    station_id=station_id,
-                    break_year=break_year,
+                    station_id=det.station_id,
+                    break_year=year,
                     factor=factor,
                     step=step,
                     mode=mode,
                     test_results=rec.test_results,
-                    n_neighbors=len(neighbors_by_step.get(step, [])),
+                    n_neighbors=len(det.neighbors_by_step.get(step, [])),
                 )
                 if not self._cfg.predicate(info):
                     continue
-            out.append((break_year, factor))
-        return out
+            applied[step] = (year, factor)
+        return applied
 
-    def _resolve(self, rec: DetectionRecord, mode: CorrectionMode) -> tuple[int | None, float]:  # noqa: PLR0911
-        """Apply consensus + tiebreak to one DetectionRecord."""
-        test_results = rec.test_results
-        if not test_results:
-            return None, self._neutral(mode)
-
+    def _resolve(self, rec: DetectionRecord) -> int | None:
+        """Apply consensus + tiebreak; return the break year, or None to reject the break."""
         cfg = self._cfg
-
-        min_edge = cfg.min_years_from_end
-
-        if cfg.consensus == "strongest_signal":
-            best = max(test_results, key=lambda r: r.relative_signal)
-            if best.is_significant and _edge_safe(best, min_edge) and best.relative_signal >= cfg.min_relative_signal:
-                return best.break_year, rec.factor
-            return None, self._neutral(mode)
-
-        significant = [
+        passing = [
             r
-            for r in test_results
-            if r.is_significant and _edge_safe(r, min_edge) and r.relative_signal >= cfg.min_relative_signal
+            for r in rec.test_results
+            if r.is_significant
+            and _edge_safe(r, cfg.min_years_from_end)
+            and r.relative_signal >= cfg.min_relative_signal
         ]
-        n_total = len(test_results)
+        if not passing:
+            return None
+        if cfg.consensus == "strongest_signal":
+            best = max(rec.test_results, key=lambda r: r.relative_signal)
+            if best not in passing:
+                return None
+            passing = [best]
+        elif cfg.tiebreak != "strongest_signal":
+            n_total = len(rec.test_results)
+            required = {"unanimous": n_total, "majority": n_total // 2 + 1}.get(cfg.consensus, 1)
+            years = [r.break_year for r in passing]
+            if len(passing) < required or max(years) - min(years) > cfg.break_window_years:
+                return None
 
-        if cfg.consensus == "unanimous":
-            required = n_total
-        elif cfg.consensus == "majority":
-            required = n_total // 2 + 1
-        else:  # "any"
-            required = 1
-
-        if len(significant) < required:
-            if cfg.tiebreak == "strongest_signal" and significant:
-                best = max(significant, key=lambda r: r.relative_signal)
-                return best.break_year, rec.factor
-            return None, self._neutral(mode)
-
-        agreed = self._year_consensus(significant, cfg.break_window_years)
-        if agreed is not None:
-            return agreed, rec.factor
-
-        if cfg.tiebreak == "strongest_signal":
-            best = max(significant, key=lambda r: r.relative_signal)
-            return best.break_year, rec.factor
-        return None, self._neutral(mode)
+        if rec.break_year in {r.break_year for r in passing}:
+            return rec.break_year
+        # The filters exclude the year run() used. Another year needs a new factor.
+        if rec.q_series is None and rec.break_year in {r.break_year for r in rec.test_results}:
+            return None
+        return max(passing, key=lambda r: r.relative_signal).break_year
 
     @staticmethod
-    def _year_consensus(results: list[TestResult], window: int) -> int | None:
-        """Return median break year if all results agree within window, else None."""
-        years = [r.break_year for r in results]
-        if max(years) - min(years) <= window:
-            return sorted(years)[len(years) // 2]
-        return None
+    def _factor(  # noqa: PLR0913
+        det: StationDetection,
+        rec: DetectionRecord,
+        year: int,
+        in_run: list[tuple[int, float]],
+        applied: list[tuple[int, float]],
+        mode: CorrectionMode,
+    ) -> float:
+        """Return the factor at *year*, given the earlier corrections that are applied."""
+        if year == rec.break_year and in_run == applied:
+            return rec.factor
+        if rec.q_series is None or (mode == "ratio" and any(f == 0 for _, f in in_run)):
+            warnings.warn(
+                f"{det.station_id}: the detection stores no Q-series (saved by an older rucola), so a factor "
+                "cannot be re-estimated for the changed corrections; the one from run() is used.",
+                stacklevel=2,
+            )
+            return rec.factor
+        # Swap run()'s earlier corrections for the applied ones in the Q-series
+        q = []
+        for value, y in zip(rec.q_series, det.years.to_list(), strict=True):
+            v = value
+            if v is not None:
+                for pairs, sign in ((in_run, -1), (applied, 1)):
+                    for break_year, f in pairs:
+                        if y < break_year:
+                            v = v * f**sign if mode == "ratio" else v + sign * f
+            q.append(v)
+        return compute_correction_factor(pl.Series("q", q, dtype=pl.Float64), det.years, year, mode)
 
-    def _neutral(self, mode: CorrectionMode) -> float:
-        return 1.0 if mode == "ratio" else 0.0
+    def _evidence(self, rec: DetectionRecord, year: int) -> tuple[bool, float, float]:
+        """Strength of the strongest test that points to *year*."""
+        supporting = [r for r in rec.test_results if r.break_year == year] or rec.test_results
+        return max(strength(r) for r in supporting)

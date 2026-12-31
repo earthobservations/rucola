@@ -101,8 +101,8 @@ from rucola import NormalizationConfig
 
 result = detection.normalize(
     NormalizationConfig(
-        consensus="majority",          # require >50 % of tests to agree
-        tiebreak="strongest_signal",
+        consensus="majority",          # require >50 % of tests to agree ...
+        tiebreak="skip",               # ... "strongest_signal" (default) accepts any one test
         break_window_years=3,
         min_correction_magnitude=0.02,
         min_relative_signal=1.2,       # require signal 1.2× the critical value
@@ -118,7 +118,7 @@ Use composable predicates to filter which detected breaks are applied. Combine t
 ```python
 from rucola import (
     NormalizationConfig,
-    YearBetween, StationIn, StepIn,
+    YearBetween, StationIn,
     MagnitudeAbove, SignalAbove,
     NSignificantAbove, NeighborCountAbove,
 )
@@ -136,11 +136,11 @@ result = detection.normalize(
 )
 
 # Require strong evidence: signal 1.5× critical value, at least 3 tests agree,
-# detected from a solid reference pool, skip early unreliable steps
+# detected from a solid reference pool
 result = detection.normalize(
     NormalizationConfig(
         predicate=SignalAbove(1.5) & NSignificantAbove(3)
-                  & NeighborCountAbove(4) & ~StepIn({1, 2})
+                  & NeighborCountAbove(4)
     )
 )
 ```

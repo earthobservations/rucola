@@ -18,19 +18,43 @@ result = detection.normalize(NormalizationConfig(consensus="majority"))
 
 ## How normalization works
 
-For each station and each procedure step where a break was detected, normalization runs a pipeline of filters. A break is applied only when it passes **all** of them in order:
+Normalization starts from the breaks that `run()` corrected: it can reject them, but it cannot add a break that `run()` did not apply (use [`RunConfig.run_consensus`](../api/normalization.md) for a more or less sensitive detection). With the default configuration it returns the same corrections, values and labels as `run()`, provided the tests use the default `min_years_from_end` and `min_relative_signal`.
+
+For each station and each such step, normalization runs a pipeline of filters. A break is applied only when it passes **all** of them in order:
 
 1. **Edge-effect guard** — individual test results with a break year within `min_years_from_end` of either series boundary are excluded. Breaks near the endpoints cannot be estimated reliably (Hawkins 1977) and are statistical artefacts of the test window.
 2. **Signal-strength filter** — test results below `min_relative_signal` (ratio of test statistic to critical value) are excluded at the same stage, even if technically significant. The default of 1.0 matches the binary significance threshold; raise it to demand stronger evidence.
 3. **Consensus** — how many of the remaining (edge-safe, strong-enough) significant tests must agree that the break is real.
 4. **Year agreement** — significant tests must agree on the break year within `break_window_years` (±years).
-5. **Tiebreak** — when consensus or year agreement fails, optionally fall back to the test with the highest signal.
+5. **Tiebreak** — when consensus or year agreement fails, optionally accept the break if at least one test passes.
 6. **Magnitude filter** — `min_correction_magnitude` discards trivially small corrections (`|factor − 1|` in ratio mode, `|factor|` in difference mode).
 7. **Predicate** — an optional `BreakPredicate` expression that can inspect all break properties and return `True` (accept) or `False` (discard).
 
-After filtering, corrections are sorted by break year and capped at `max_corrections_per_station` (default: **2**). The earliest breaks are kept and any further ones are dropped without a warning.
+A break keeps the year `run()` used as long as a passing test puts it there. Only if the filters leave no such test (for example a stricter `min_years_from_end`) does it move to the year of the passing test with the highest signal.
 
-**Overrides bypass the filters, but not the cap.** For stations listed in `overrides`, the detected breaks and all the filters above are ignored and your `(break_year, factor)` pairs are used instead. They are still sorted by break year and capped at `max_corrections_per_station`, so with the default of 2 a third override is silently dropped. Raise the cap if a station needs more.
+### Factors build on each other
+
+`run()` estimates each factor on the series with the earlier corrections. So if you reject one, or a break moves, the later factors of that station are estimated again, against the same reference series, from the Q-series stored with each detection. The reference series themselves are not rebuilt, neither for this station nor for stations that used it as a reference.
+
+Results saved by rucola 0.1.0 have no stored Q-series. They normalize as before as long as nothing earlier is rejected; otherwise the factor from `run()` is used and a warning is issued, and a break is rejected rather than moved.
+
+### Cap
+
+By default all breaks that pass are applied. With `max_corrections_per_station` set, those with the strongest evidence are kept (smallest [p-value](#p-values), then highest relative signal) and their factors are estimated without the others.
+
+### Group labels
+
+A label describes the series that was tested. If the corrections differ from those of `run()`:
+
+| Applied corrections | Label |
+|---|---|
+| some detected breaks left out, one applied | `IC4` or `IC5` |
+| some detected breaks left out, two or more applied (only results saved by 0.1.0) | `IC4`, `IC5` or `ICC6` |
+| all detected breaks left out | `I4` |
+| `overrides` that differ from `run()` | `UNVERIFIED` (never tested) |
+| a break moved to a year `run()` did not use | `UNVERIFIED` |
+
+`UNTESTABLE` and `INSUFFICIENT_DATA` stay unless overrides change the series. The detection result keeps the label of `run()`.
 
 ---
 
@@ -69,17 +93,36 @@ This filter is applied at the same stage as the edge-effect guard, before consen
 | `"any"` | at least 1 test is significant |
 | `"majority"` | more than half of the tests are significant (default) |
 | `"unanimous"` | all tests are significant |
-| `"strongest_signal"` | always use the most significant test, regardless of others |
+| `"strongest_signal"` | the test with the highest relative signal passes, whatever the others say |
+
+When consensus is not met, or the passing tests disagree on the year, `tiebreak` controls what happens:
+
+- `"strongest_signal"` (default) — apply the break if at least one test passes
+- `"skip"` — discard the break entirely
+
+So with the default tiebreak, `"any"`, `"majority"` and `"unanimous"` give **identical results**: one passing test is enough. The three differ only with `tiebreak="skip"`:
 
 ```python
-NormalizationConfig(consensus="unanimous")   # very conservative
-NormalizationConfig(consensus="any")         # most sensitive
+NormalizationConfig(consensus="unanimous", tiebreak="skip")   # very conservative
+NormalizationConfig(consensus="any", tiebreak="skip")         # only the years must agree
 ```
 
-When consensus is not met, `tiebreak` controls what happens:
+### p-values
 
-- `"strongest_signal"` (default) — apply the correction from the test with the highest signal
-- `"skip"` — discard the break entirely
+`relative_signal` (statistic / critical value) is not comparable between tests: for the same break SNHT's is typically much larger than Buishand's. [`p_value(test_result)`](../api/tests.md) gives the approximate probability of such a signal in a homogeneous series, for every built-in test except STARS (and not for your own tests).
+
+Pettitt's p-value is conservative: in homogeneous series of 20 to 100 years about 3 % have `p <= 0.05`.
+
+Comparable does not mean better at locating a break. By default `run()` still takes the break year from the test with the highest relative signal, which in practice favors SNHT. `RunConfig(rank_by="p_value")` takes the one with the smallest p-value instead, and in simulations this was **clearly less accurate** when Pettitt was combined with SNHT or Worsley. With SNHT, Buishand and Pettitt, 100 years and a shift of one standard deviation:
+
+| `rank_by` | exact year | within 2 years | mean error |
+|---|---|---|---|
+| `"relative_signal"` | 27 % | 60 % | 4.8 years |
+| `"p_value"` | 22 % | 50 % | 9.3 years |
+
+It made little difference for SNHT with Buishand or Easterling–Peterson. It helped only for Buishand with Pettitt, without SNHT or Worsley; those two tests together still located breaks much less accurately than any set with SNHT.
+
+`RunConfig(break_window_years=2)` additionally requires the tests counted for `run_consensus` to agree on the year. It is off by default, because a station with two breaks, where the tests each find a different one, then counts as homogeneous.
 
 ---
 
@@ -93,7 +136,7 @@ A `BreakPredicate` is a callable object that receives a [`BreakInfo`][rucola.Bre
 |---|---|
 | `YearBetween(min=, max=)` | break year is within `[min, max]` (both bounds optional, inclusive) |
 | `StationIn(station_ids)` | station ID is in the whitelist |
-| `StepIn(steps)` | break was detected at one of the given procedure steps (1, 2, 4, 5, 61, 62) |
+| `StepIn(steps)` | break was detected at one of the given procedure steps (2, 4, 61, 62) |
 | `MagnitudeAbove(threshold)` | correction magnitude is strictly greater than the threshold |
 | `TestSignificant(test_name)` | the named test flagged the series as significant |
 | `SignalAbove(threshold)` | maximum relative signal across all tests is strictly greater than the threshold |
@@ -102,7 +145,7 @@ A `BreakPredicate` is a callable object that receives a [`BreakInfo`][rucola.Bre
 
 Note that the `*Above` predicates differ at the boundary: `MagnitudeAbove` and `SignalAbove` are strict (`>`), while `NSignificantAbove` and `NeighborCountAbove` mean "at least `n`" (`>=`).
 
-`StepIn` matches the internal step number of a detection. Step 6 runs two passes, recorded as `61` (6a) and `62` (6b), so `StepIn({6})` matches nothing; use `StepIn({61, 62})`. Step 3 only classifies and records no detections, so `StepIn({3})` matches nothing either.
+`StepIn` matches the internal step number of a detection. Step 6 runs two passes, recorded as `61` (6a) and `62` (6b), so `StepIn({6})` matches nothing; use `StepIn({61, 62})`. Step 3 only classifies and records no detections, and steps 1 and 5 record breaks without correcting the series, so `StepIn({1, 3, 5})` matches nothing. Step 4 also records, without applying it, the further break of an `IC4` station, and step 6 keeps its passes on record when it does not apply them.
 
 ```python
 from rucola import (
@@ -117,7 +160,7 @@ YearBetween(min=1960, max=2010)    # both bounds
 
 StationIn({"S1", "S3", "S7"})     # frozenset or set
 
-StepIn({4, 5, 61, 62})             # only trust later, more reliable steps
+StepIn({2, 4})                     # only the single-break corrections of steps 2 and 4
 
 MagnitudeAbove(threshold=0.05)     # ratio: |factor − 1| > 0.05
                                    # difference: |factor| > 0.05
@@ -146,10 +189,10 @@ p = YearBetween(min=1960, max=2010) & MagnitudeAbove(threshold=0.05)
 p = YearBetween(max=1970) | YearBetween(min=2000)
 
 # NOT — invert
-p = ~StepIn({1, 2})
+p = ~StationIn({"S_manual"})
 
 # freely nested
-p = (MagnitudeAbove(threshold=0.05) & ~StepIn({1})) | StationIn({"S_priority"})
+p = (MagnitudeAbove(threshold=0.05) & NSignificantAbove(2)) | StationIn({"S_priority"})
 ```
 
 ### Predicate and consensus together
@@ -181,13 +224,13 @@ Use `MagnitudeAbove` as a predicate when you want to combine the magnitude condi
 ```python
 # magnitude check as part of a composed predicate
 NormalizationConfig(
-    predicate=MagnitudeAbove(threshold=0.05) & ~StepIn({1, 2})
+    predicate=MagnitudeAbove(threshold=0.05) & NeighborCountAbove(4)
 )
 ```
 
 ### Overrides and predicates
 
-`overrides` bypass the predicate entirely. When a station is listed in `overrides`, no consensus check, predicate or magnitude filter is applied to its corrections. The `max_corrections_per_station` cap still is.
+`overrides` bypass the predicate entirely. When a station is listed in `overrides`, no consensus check, predicate, magnitude filter or cap is applied to its corrections.
 
 ```python
 NormalizationConfig(
@@ -214,7 +257,18 @@ d = p.to_dict()
 p2 = BreakPredicate.from_dict(d)
 ```
 
-This means a full `NormalizationConfig` (including its predicate) can be stored alongside the serialized `DetectionResult` to reproduce results exactly.
+`RunConfig` and `NormalizationConfig` have `to_dict()` / `from_dict()` too, and the results store them:
+
+```python
+result = detection.normalize(config)
+result.run_config            # dict of the RunConfig, without progress and on_step
+result.normalization_config  # dict of the NormalizationConfig
+result.run_rucola_version, result.rucola_version
+
+config = NormalizationConfig.from_dict(result.normalization_config)
+```
+
+Only built-in tests and predicates can be rebuilt from such a dict; custom ones are recorded by name (a custom test makes `RunConfig.from_dict` raise). The input data is not stored. Saved files carry a format number, and loading an unknown one raises a `ValueError`.
 
 ---
 
@@ -231,15 +285,4 @@ NormalizationConfig(
 )
 ```
 
-Overrides replace all algorithmic detections for the named station. Other stations are unaffected.
-
-`max_corrections_per_station` (default: 2) also limits overrides: only the earliest breaks are applied, and the rest are silently dropped. To apply more, raise the cap. It is a global setting, so it also raises the limit for detected breaks at other stations:
-
-```python
-NormalizationConfig(
-    max_corrections_per_station=3,
-    overrides={
-        "S3": [(1955, 1.08), (1970, 0.95), (1990, 1.07)],
-    },
-)
-```
+Overrides replace all algorithmic detections for the named station. Other stations are unaffected. Every override is applied, however many there are, and each is recorded with `step=0`. A station ID that is not in the result raises a warning.

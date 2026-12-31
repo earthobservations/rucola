@@ -649,7 +649,7 @@ def _(mo):
     )
     break_window = mo.ui.slider(start=1, stop=5, value=2, label="Break window ± years")
     min_magnitude = mo.ui.slider(start=0.0, stop=0.20, step=0.01, value=0.0, label="Min correction magnitude")
-    max_corrections = mo.ui.slider(start=1, stop=5, value=2, label="Max corrections per station")
+    max_corrections = mo.ui.slider(start=1, stop=6, value=6, label="Max corrections per station (6 = no cap)")
     history_only = mo.ui.checkbox(label="Only correct breaks confirmed in station records (★)", value=True)
     mo.vstack(
         [
@@ -689,7 +689,7 @@ def _(
             tiebreak=tiebreak.value,
             break_window_years=break_window.value,
             min_correction_magnitude=min_magnitude.value,
-            max_corrections_per_station=max_corrections.value,
+            max_corrections_per_station=None if max_corrections.value == 6 else max_corrections.value,
             predicate=_predicate,
         )
     )
@@ -708,7 +708,7 @@ these in **edit mode**. Add the imports and variable names shown to the cell's p
 ```python
 from rucola import (
     MagnitudeAbove, NeighborCountAbove, NormalizationConfig,
-    NSignificantAbove, SignalAbove, StationIn, StepIn, YearBetween,
+    NSignificantAbove, SignalAbove, StationIn, YearBetween,
 )
 
 # 1. Strict evidence — strong signal, ≥2 tests agree, solid reference pool
@@ -723,10 +723,10 @@ result = detection.normalize(
     NormalizationConfig(predicate=YearBetween(min=1950, max=2010))
 )
 
-# 3. Skip early steps (fewer neighbors, less stable) + minimum magnitude
+# 3. Well-supported breaks only — enough neighbors + minimum magnitude
 result = detection.normalize(
     NormalizationConfig(
-        predicate=~StepIn({1, 2}) & MagnitudeAbove(threshold=0.03),
+        predicate=NeighborCountAbove(3) & MagnitudeAbove(threshold=0.03),
     )
 )
 
@@ -749,9 +749,8 @@ result = detection.normalize(
                 """
 Use when the station history tables above confirm a break that the algorithm missed,
 placed in the wrong year, or got the wrong factor for. Overrides replace the detected
-breaks and bypass all predicates for the named station, but `max_corrections_per_station`
-(default: 2) still applies, so raise it for more. Add `detection, NormalizationConfig` to
-the cell's parameter list.
+breaks and bypass all predicates and the cap for the named station, so every pair is
+applied. Add `detection, NormalizationConfig` to the cell's parameter list.
 
 ```python
 # Single station — one confirmed relocation
@@ -854,7 +853,7 @@ def _(mo):
 def _(detection, mo, only_corrected, result):
     def _sort_key(sid):
         g = result.station_results[sid].group if sid in result.station_results else "ZZZ"
-        if g.startswith("IC"):
+        if g.startswith("IC") or g == "I4":
             return (0, sid)
         if g.startswith("HC"):
             return (1, sid)
@@ -868,7 +867,7 @@ def _(detection, mo, only_corrected, result):
         n = sr.n_corrections if sr else 0
         if n > 0:
             symbol = "🔵"
-        elif g.startswith("IC"):
+        elif g.startswith("IC") or g == "I4":
             symbol = "🔴"
         elif g.startswith("H"):
             symbol = "🟢"
