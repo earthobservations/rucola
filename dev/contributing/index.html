@@ -977,6 +977,13 @@
 <a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>poe<span class="w"> </span>test-slow<span class="w">         </span><span class="c1"># tests that run the full 6-step procedure</span>
 <a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>poe<span class="w"> </span>test-integration<span class="w">  </span><span class="c1"># tests that call the DWD API (requires network)</span>
 </code></pre></div>
+<p>CI runs the fast and slow tests before a release is published, and on pull requests that change
+code, dependencies, the Tests workflow, or a file with tested code examples (<code>README.md</code>,
+<code>docs/guide/quickstart.md</code>).</p>
+<p>The integration tests have their own workflow. It runs weekly, can be started manually, and runs on
+pull requests that change <code>src/</code>, the integration tests or that workflow. This check is not required
+for merging: a failure can come from your change, but also from DWD revising its data or from the
+network.</p>
 <h2 id="security-and-hygiene">Security and hygiene<a class="headerlink" href="#security-and-hygiene" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>poe<span class="w"> </span>audit<span class="w">             </span><span class="c1"># scan dependencies for vulnerabilities (uv audit)</span>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>poe<span class="w"> </span>deptry<span class="w">            </span><span class="c1"># check for unused/missing dependencies</span>

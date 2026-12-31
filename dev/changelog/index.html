@@ -778,6 +778,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#fixed" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Fixed
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -882,6 +893,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#fixed" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Fixed
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -944,6 +966,12 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 <ul>
 <li>The documentation is built with <a href="https://zensical.org/">Zensical</a> instead of MkDocs and Material for MkDocs. <code>zensical.toml</code> replaces <code>mkdocs.yml</code>, versions are still deployed with <code>mike</code> (Zensical's fork), and <code>poe docs-build</code> now fails on warnings such as broken links.</li>
 <li>The <code>latest</code> documentation is the newest release; the documentation of the <code>main</code> branch is published as <code>dev</code>.</li>
+<li>The DWD integration tests have their own workflow. It runs weekly, on demand, and on pull requests that change <code>src/</code>, the integration tests or that workflow, but no longer on pushes. The check is not required for merging, since it can also fail when DWD revises its data or the network is unavailable.</li>
+</ul>
+<h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Failing tests now fail the Tests workflow, which also runs the slow tests on every matrix entry.</li>
+<li>A release is published to PyPI only after the tests pass.</li>
 </ul>
 <h2 id="010-2026-06-17"><a href="https://github.com/gutzbenj/rucola/releases/tag/v0.1.0">0.1.0</a> - 2026-06-17<a class="headerlink" href="#010-2026-06-17" title="Permanent link">&para;</a></h2>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
