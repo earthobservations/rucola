@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
 _NEAR_ZERO = 1e-12
 _MIN_YEARS = 4  # minimum valid observations for any test
+_MAX_LEFT_OUT = 2  # values per series end that may be left out to look past a peak near that end
 
 # ── Two-tailed t-distribution critical values ─────────────────────────────────
 # Used by StarsTest (Rodionov 2004).  Keyed by alpha then degrees of freedom.
@@ -322,7 +323,12 @@ def _max_t_crit(cosines: tuple[float, ...], df: int, alpha: float) -> float:
 
 @dataclass
 class TestResult:
-    """Result of one homogeneity test on a Q-series."""
+    """Result of one homogeneity test on a Q-series.
+
+    ``segment_start``, ``segment_end``, ``n_years``, ``series`` and ``years_tested``
+    describe the values that were tested. ``run()`` may leave out up to two values
+    at each end of a series, see the algorithm guide.
+    """
 
     test_name: str
     is_significant: bool
@@ -380,7 +386,9 @@ class HomogenizationTest(ABC):
             Significance level for the hypothesis test (default: 0.05).
         min_years_from_end :
             Breaks within this many years of either series end are rejected
-            (Hawkins 1977 edge effect, default: 5).
+            (Hawkins 1977 edge effect, default: 5). If such a break has at most
+            two values beyond it, ``run()`` repeats the test without them, so
+            that they do not hide a break further inside the series.
         min_relative_signal :
             Minimum ratio of test statistic to critical value required to accept
             a break (default: 1.0, i.e. any significant result). Raise above 1.0
@@ -409,6 +417,43 @@ class HomogenizationTest(ABC):
         years_from_start = result.break_year - result.segment_start
         years_from_end = result.segment_end - result.break_year + 1
         return years_from_start >= self.min_years_from_end and years_from_end >= self.min_years_from_end
+
+    def detect_past_edges(self, q_series: pl.Series, years: pl.Series) -> TestResult:
+        """Run the test and, if outlying values at an end hide a break, run it again without them.
+
+        This applies if the break is significant but rejected by
+        :meth:`is_inhomogeneous` and within ``min_years_from_end`` of an end,
+        with at most two values between it and that end. The test then
+        runs again without them, at most two values per end in total. The new
+        result is returned if it passes :meth:`is_inhomogeneous`; its segment and
+        ``n_years`` refer to the shortened series. Otherwise the result for the
+        whole series is returned.
+
+        Longer edge segments are not left out: what remains of a shift there is
+        often found again just outside the guard.
+        """
+        full = result = self.detect(q_series, years)
+        valid = q_series.is_not_null()
+        q, t = q_series.filter(valid), years.filter(valid)
+        n = q.len()
+        start, stop = 0, n
+        while result.is_significant and not self.is_inhomogeneous(result):
+            split = int((t < result.break_year).sum())
+            if result.break_year - result.segment_start < self.min_years_from_end:
+                new_start, new_stop = split, stop
+            elif result.segment_end - result.break_year + 1 < self.min_years_from_end:
+                new_start, new_stop = start, split
+            else:
+                break
+            if (
+                (new_start, new_stop) == (start, stop)
+                or max(new_start, n - new_stop) > _MAX_LEFT_OUT
+                or new_stop - new_start < 2 * self.min_years_from_end
+            ):
+                return full
+            start, stop = new_start, new_stop
+            result = self.detect(q[start:stop], t[start:stop])
+        return result if self.is_inhomogeneous(result) else full
 
     def __repr__(self) -> str:
         """Return short summary string."""
@@ -926,6 +971,11 @@ class StarsTest(HomogenizationTest):
         150 years (``benchmarks/critical_values.py``).  Use a smaller
         ``alpha``, a larger ``min_relative_signal`` or a consensus with other
         tests if this matters.
+
+        The first regime mean is the plain mean of the first ``l`` values, so
+        outlying values there can create a false shift: it did in about 60 % of
+        simulated homogeneous series of 50 years with two values raised or
+        lowered by 6 standard deviations in the first two years.
 
     Parameters
     ----------

@@ -156,6 +156,53 @@ compared with (Rodionov 2004), not of the whole series. With `alpha=0.05` and
 `l=10`, the simulated share of homogeneous series with at least one shift is
 about 0.01 for 20 years, 0.11 for 50, 0.15 for 100 and 0.17 for 150.
 
+### Outlying values near an end
+
+A very large or small value in the last or first year or two can give the highest
+peak of a test. That peak lies within `min_years_from_end` of the end and is
+rejected, and a break further inside the series goes unseen. So if a break is
+significant but that close to an end, with at most two values between it and the
+end, `run()` repeats the test without those values (at most two per end). It uses
+the new result only if that passes the significance, edge and signal checks;
+`segment_start`, `segment_end` and `n_years` of the `TestResult` then refer to the
+shortened series. `test.detect()` itself always tests the whole series;
+`test.detect_past_edges()` does what `run()` does.
+
+The [step size](#step-size-estimation) is estimated without the left-out values
+too: from the years that every significant result with that break year covers.
+With several tests, what one of them left out stays out, even if another tested
+the whole series. (If no value would remain on one side of the break, all values
+are used.) The correction is still applied to every year before the break,
+left-out ones included.
+
+Simulated with SNHT alone, independent Gaussian noise, 50 years and two values raised or
+lowered by 6 standard deviations in the last two years, a break of 1 standard
+deviation in the middle was found within 2 years in 47 % of the series (48 %
+without the outliers, 0 % without the second run). Among those, the mean absolute
+error of the step was 0.24 standard deviations (0.22 without outliers, 0.48 if
+they entered the estimate); with 20 years it was 0.65 (0.57 and 1.22).
+Homogeneous series with such outliers were flagged in 4 % (0 % before; 3 %
+without outliers).
+
+The price is that a real shift of one or two years at an end is now looked past
+too, and a break may then be reported in the rest of the series. With two values
+shifted by 3 standard deviations in 50 homogeneous years, SNHT flagged 5.1 %
+instead of 3.0 % (shift at one end) and 7.0 % instead of 2.5 % (at both ends).
+
+Limits:
+
+- Longer edge segments are never left out, because what remains of a shift there
+  is often found again just outside the guard. In 50 years, a shift of 5
+  standard deviations in the last four still hides a break of 1 standard
+  deviation from SNHT.
+- The figures are for SNHT. Worsley and Easterling–Peterson also gain.
+  Buishand's range test gains much less, so outlying values can still hide a
+  break from it. STARS with `l` above `min_years_from_end` (the default) never
+  has a break this close to an end, so nothing changes for it.
+- With several tests, a 20-year series and outliers in the first two years, a
+  weak break (1 standard deviation) can still end up slightly worse than with no
+  correction at all.
+
 ## The six steps
 
 The procedure iterates through six steps, progressively refining the reference
@@ -252,7 +299,8 @@ The `NormalizationConfig` controls:
 ### Step size estimation
 
 The correction factor $f$ is estimated from the Q-series itself, by comparing
-its mean on either side of the detected break:
+its mean on either side of the detected break (leaving out what the
+[tests left out](#outlying-values-near-an-end)):
 
 $$\bar{Q}_{\text{before}} = \frac{1}{n_b} \sum_{t < t_{\text{break}}} Q_t,
 \qquad

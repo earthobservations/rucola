@@ -463,6 +463,31 @@ def _edge_safe(tr: TestResult, min_years: int) -> bool:
     return tr.break_year - tr.segment_start >= min_years and tr.segment_end - tr.break_year + 1 >= min_years
 
 
+def supported_values(
+    q_series: pl.Series, years: pl.Series, test_results: list[TestResult], break_year: int
+) -> pl.Series:
+    """Return *q_series* limited to the values behind the break, for estimating its factor.
+
+    A test may have left out values at an end to find the break
+    (:meth:`HomogenizationTest.detect_past_edges`), so they must not enter the
+    step size either. Values outside the segment of any significant result with
+    this break year are set to null: what one of these tests left out stays out,
+    even if another one tested the whole series. If no value would remain before
+    the break or from it on, all values are used. It depends only on what a
+    detection stores, so ``run()`` and ``normalize()`` select the same values.
+    """
+    supporting = [r for r in test_results if r.is_significant and r.break_year == break_year]
+    if not supporting:
+        return q_series
+    first = max(r.segment_start for r in supporting)
+    last = min(r.segment_end for r in supporting)
+    values = [v if first <= y <= last else None for v, y in zip(q_series.to_list(), years.to_list(), strict=True)]
+    # compute_correction_factor needs a value on both sides
+    if {y >= break_year for v, y in zip(values, years.to_list(), strict=True) if v is not None} != {False, True}:
+        return q_series
+    return pl.Series(q_series.name, values, dtype=pl.Float64)
+
+
 # ---------------------------------------------------------------------------
 # NormalizationConfig
 # ---------------------------------------------------------------------------
@@ -769,7 +794,8 @@ class Normalizer:
                         if y < break_year:
                             v = v * f**sign if mode == "ratio" else v + sign * f
             q.append(v)
-        return compute_correction_factor(pl.Series("q", q, dtype=pl.Float64), det.years, year, mode)
+        values = supported_values(pl.Series("q", q, dtype=pl.Float64), det.years, rec.test_results, year)
+        return compute_correction_factor(values, det.years, year, mode)
 
     def _evidence(self, rec: DetectionRecord, year: int) -> tuple[bool, float, float]:
         """Strength of the strongest test that points to *year*."""
