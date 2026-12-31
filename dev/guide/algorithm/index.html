@@ -505,6 +505,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="The Q-series">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#reference-stations-with-records-of-different-length" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Reference stations with records of different length
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -554,6 +571,23 @@
       </span>
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="The six steps">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#stations-that-cannot-be-tested" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Stations that cannot be tested
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -947,6 +981,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="The Q-series">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#reference-stations-with-records-of-different-length" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Reference stations with records of different length
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -996,6 +1047,23 @@
       </span>
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="The six steps">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#stations-that-cannot-be-tested" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Stations that cannot be tested
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1095,18 +1163,53 @@ reference stations.</p>
 <div class="arithmatex">\[Q_t = \frac{P_t^{(i)} / \bar{P}^{(i)}}{G_t}\]</div>
 <p>where <span class="arithmatex">\(P_t^{(i)}\)</span> is the candidate value, <span class="arithmatex">\(\bar{P}^{(i)}\)</span> is the candidate's
 own mean, and <span class="arithmatex">\(G_t\)</span> is the correlation-weighted mean of reference stations,
-each likewise normalized by their long-term mean:</p>
+each likewise normalized by their long-term mean (over the reference stations
+that have a value in year <span class="arithmatex">\(t\)</span>):</p>
 <div class="arithmatex">\[G_t = \frac{\sum_j r_j^2 \cdot P_t^{(j)} / \bar{P}^{(j)}}{\sum_j r_j^2}\]</div>
 <p><strong>Difference mode</strong> (additive, for temperature):</p>
-<div class="arithmatex">\[Q_t = T_t^{(i)} - G_t, \quad G_t = \frac{\sum_j r_j^2 \cdot T_t^{(j)}}{\sum_j r_j^2}\]</div>
+<div class="arithmatex">\[Q_t = T_t^{(i)} - G_t, \quad
+G_t = L + \frac{\sum_j r_j^2 \cdot (T_t^{(j)} - \bar{T}^{(j)})}{\sum_j r_j^2}, \quad
+L = \frac{\sum_{\text{all } j} r_j^2 \cdot \bar{T}^{(j)}}{\sum_{\text{all } j} r_j^2}\]</div>
+<p>where <span class="arithmatex">\(\bar{T}^{(j)}\)</span> is the mean of reference station <span class="arithmatex">\(j\)</span> and <span class="arithmatex">\(L\)</span> is a constant,
+so that a warm or cold station does not shift the reference in the years it
+has data. If all reference stations cover the same years, <span class="arithmatex">\(G_t\)</span> is simply the
+weighted mean of their values.</p>
 <p>In both cases weights are <span class="arithmatex">\(r_j^2\)</span> — the squared Pearson correlation between
 the candidate and each reference station over the overlapping record.</p>
+<h3 id="reference-stations-with-records-of-different-length">Reference stations with records of different length<a class="headerlink" href="#reference-stations-with-records-of-different-length" title="Permanent link">&para;</a></h3>
+<p>A mean over 1950–1980 and one over 1990–2020 are not comparable: with a trend in
+the climate, normalizing each station by its own mean would leave a step in the
+reference wherever a station starts, ends or has a gap. So if the reference
+stations cover different years, their means <span class="arithmatex">\(\bar{T}^{(j)}\)</span> or <span class="arithmatex">\(\bar{P}^{(j)}\)</span>
+are first adjusted: they are chosen together such that, over its own years, each
+station's anomaly averages the same as the reference's (difference mode:
+<span class="arithmatex">\(\sum_{t \in j} (a_t^{(j)} - A_t) = 0\)</span>; ratio mode:
+<span class="arithmatex">\(\sum_{t \in j} a_t^{(j)} = \sum_{t \in j} A_t\)</span>, where <span class="arithmatex">\(a^{(j)}\)</span> is the
+station's anomaly and <span class="arithmatex">\(A\)</span> their weighted mean in year <span class="arithmatex">\(t\)</span>). This is a small
+linear system. No year common to all stations is needed, only records that
+overlap in a chain. Groups of stations without any year in common cannot be
+compared, and a step between them can remain.</p>
+<p><strong>Limit: short overlaps.</strong> The levels are estimated from the years the records
+share. With few such years they are poorly determined, and their noise becomes a
+step in the reference, which can then be detected as a break in a homogeneous
+station. In simulations where two reference stations end and three others start
+around the same time, this happened in about half of the cases with 1 shared
+year, a quarter to a third with 3, about 10 % with 10 and about 5 % with 20.
+Without a trend in the climate this can be worse than normalizing each station
+by its own mean (or, in difference mode, than averaging raw values from stations
+with similar mean levels). In ratio mode it can therefore be worse than in
+rucola 0.1.0. Neither <code>min_overlap_years</code> nor <code>min_neighbors</code> guards against
+this: both compare a reference station with the candidate, not with the other
+reference stations.</p>
+<p>The adjustment also assumes that the stations share one climate signal. A station
+with a trend of its own still leaves small steps where it starts or ends.</p>
 <h2 id="reference-station-selection">Reference station selection<a class="headerlink" href="#reference-station-selection" title="Permanent link">&para;</a></h2>
 <p>For each candidate station, up to <code>max_neighbors</code> reference stations are
 selected from the pool of available stations based on:</p>
 <ol>
 <li><strong>Pearson correlation</strong> — only stations with correlation ≥ <code>min_correlation</code>
-   (default 0.5) over at least 10 overlapping years are considered</li>
+   (default 0.5) over at least <code>min_overlap_years</code> (default 10) overlapping
+   years are considered</li>
 <li><strong>Distance</strong> (optional) — if <code>max_distance_km</code> is set, stations beyond that
    radius are excluded before correlation is computed</li>
 <li><strong>Group membership</strong> — each step restricts the pool to certain groups: step 1
@@ -1115,6 +1218,15 @@ selected from the pool of available stations based on:</p>
    (including those homogeneous after correction); see
    <a href="#the-six-steps">the six steps</a></li>
 </ol>
+<p>With <code>correlation_method="raw"</code> (default, the current procedure) the annual
+values are correlated. A large break or a trend in either series distorts this:
+a good neighbor can be rejected because the candidate has a break.
+<code>correlation_method="first_difference"</code> correlates the year-to-year changes
+instead (Peterson &amp; Easterling 1994), in which a break affects only one value.
+A change is only taken between consecutive calendar years, and
+<code>min_overlap_years</code> then counts the changes both stations have.</p>
+<p>A station is tested only if at least <code>min_neighbors</code> (default 1) stations
+qualify.</p>
 <h2 id="statistical-tests">Statistical tests<a class="headerlink" href="#statistical-tests" title="Permanent link">&para;</a></h2>
 <p>Six breakpoint tests are available, all operating on the Q-series:</p>
 <table>
@@ -1247,7 +1359,7 @@ eligibility as references in subsequent steps.</p>
 </tr>
 <tr>
 <td><strong>4</strong></td>
-<td>H2 + corrected I2</td>
+<td>ALL</td>
 <td>H2 + HC3</td>
 <td>H4, HC4, I4, IC4</td>
 </tr>
@@ -1275,8 +1387,20 @@ consensus still flags an inhomogeneity, the station is classified <code>ICC6</co
 ("still inhomogeneous after two corrections", González-Rouco et al. 2001);
 otherwise <code>HCC6</code>. The 6c result is stored as a <code>DetectionRecord</code> for
 inspection but is never applied as a correction.</p>
-<p>Stations that can never find a reference (isolated stations) are labelled
-<strong>UNTESTABLE</strong>. Stations with fewer non-null years than <code>min_series_years</code>, or
+<h3 id="stations-that-cannot-be-tested">Stations that cannot be tested<a class="headerlink" href="#stations-that-cannot-be-tested" title="Permanent link">&para;</a></h3>
+<p>A station cannot be tested at a step if fewer than <code>min_neighbors</code> stations in
+the reference pool qualify, or if the Q-series has too few values for a break to
+be found (fewer than twice the test's <code>min_years_from_end</code>; with several tests,
+when too few of them could run to reach <code>run_consensus</code>). It is then not treated
+as homogeneous: it does not join that step's homogeneous reference stations and
+is labelled <strong>UNTESTABLE</strong>, unless a later step can test it. This also applies to
+a station that was tested earlier, for example against stations that are not
+homogeneous, so it can have corrections; <code>neighbors_by_step</code> shows at which
+steps it was tested. At step 6, a station that cannot be tested stays <code>ICC6</code>.</p>
+<p><code>RunConfig(station_ids=[...])</code> limits which stations are reported. All stations
+are still processed and serve as references, so the results are those of a full
+run.</p>
+<p>Stations with fewer non-null years than <code>min_series_years</code>, or
 with a consecutive null gap exceeding <code>max_gap_years</code>, are labelled
 <strong>INSUFFICIENT_DATA</strong> and skipped entirely.</p>
 <h2 id="correction">Correction<a class="headerlink" href="#correction" title="Permanent link">&para;</a></h2>
@@ -1319,6 +1443,7 @@ before the break:</p>
 <h2 id="references">References<a class="headerlink" href="#references" title="Permanent link">&para;</a></h2>
 <ul>
 <li>González-Rouco et al. (2001), <em>J. Climate</em> 14(5):964–978. <a href="https://doi.org/10.1175/1520-0442(2001)014&lt;0964:QCAHOP&gt;2.0.CO;2">doi:10.1175/1520-0442(2001)014&lt;0964:QCAHOP&gt;2.0.CO;2</a></li>
+<li>Peterson &amp; Easterling (1994), <em>Int. J. Climatol.</em> 14(6):671–679. <a href="https://doi.org/10.1002/joc.3370140606">doi:10.1002/joc.3370140606</a> — first-difference reference series</li>
 <li>Hawkins (1977), <em>Biometrika</em> 64(2):279–288. <a href="https://doi.org/10.1093/biomet/64.2.279">doi:10.1093/biomet/64.2.279</a> — edge-effect artefact in changepoint tests</li>
 <li>Alexandersson (1986), <em>J. Climatol.</em> 6(6):661–675. <a href="https://doi.org/10.1002/joc.3370060607">doi:10.1002/joc.3370060607</a></li>
 <li>Alexandersson &amp; Moberg (1997), <em>Int. J. Climatol.</em> 17(1):25–34. <a href="https://doi.org/10.1002/(SICI)1097-0088(199701)17:1&lt;25::AID-JOC103&gt;3.0.CO;2-J">doi:10.1002/(SICI)1097-0088(199701)17:1&lt;25::AID-JOC103&gt;3.0.CO;2-J</a></li>

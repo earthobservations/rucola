@@ -882,7 +882,7 @@
 
 
 <h2 id="rucola.RunConfig" class="doc doc-heading">
-              <code class="highlight language-python"><span class="n">rucola</span><span class="o">.</span><span class="n">RunConfig</span><span class="p">(</span><span class="n">tests</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">&#39;ratio&#39;</span><span class="p">,</span> <span class="n">run_consensus</span><span class="o">=</span><span class="s1">&#39;majority&#39;</span><span class="p">,</span> <span class="n">min_series_years</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">max_gap_years</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_neighbors</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">min_correlation</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span> <span class="n">max_distance_km</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">station_ids</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">progress</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">on_step</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+              <code class="highlight language-python"><span class="n">rucola</span><span class="o">.</span><span class="n">RunConfig</span><span class="p">(</span><span class="n">tests</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s1">&#39;ratio&#39;</span><span class="p">,</span> <span class="n">run_consensus</span><span class="o">=</span><span class="s1">&#39;majority&#39;</span><span class="p">,</span> <span class="n">min_series_years</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">max_gap_years</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_neighbors</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">min_correlation</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span> <span class="n">max_distance_km</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">station_ids</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">progress</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">on_step</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">correlation_method</span><span class="o">=</span><span class="s1">&#39;raw&#39;</span><span class="p">,</span> <span class="n">min_overlap_years</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span> <span class="n">min_neighbors</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
@@ -1030,6 +1030,60 @@ detection time; its special tiebreak behaviour only applies in
           </tr>
           <tr class="doc-section-item">
             <td>
+                <code>correlation_method</code>
+            </td>
+            <td>
+                  <code><span title="rucola._algorithms.CorrelationMethod">CorrelationMethod</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>What is correlated to select and weight neighbors. <code>"raw"</code> (default)
+uses the annual values, <code>"first_difference"</code> their year-to-year
+changes (Peterson &amp; Easterling 1994), in which a break affects only one
+value. Differences are only taken between consecutive calendar years.</p>
+              </div>
+            </td>
+            <td>
+                  <code>&#39;raw&#39;</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>min_overlap_years</code>
+            </td>
+            <td>
+                  <code><span title="int">int</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Minimum number of years two stations need in common for a correlation
+(default: 10, at least 3). With <code>"first_difference"</code> it counts the
+common differences.</p>
+              </div>
+            </td>
+            <td>
+                  <code>10</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>min_neighbors</code>
+            </td>
+            <td>
+                  <code><span title="int">int</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Minimum number of neighbors needed to test a station (default: 1). At
+most <code>max_neighbors</code>.</p>
+              </div>
+            </td>
+            <td>
+                  <code>1</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
                 <code>max_distance_km</code>
             </td>
             <td>
@@ -1053,7 +1107,9 @@ detection time; its special tiebreak behaviour only applies in
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Restrict the run to this subset of station IDs.</p>
+                <p>Report only these stations. All stations are still processed and remain
+available as references, so a station's result is the same as in a run
+over all of them. Unknown IDs raise a <code>ValueError</code>.</p>
               </div>
             </td>
             <td>
