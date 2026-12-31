@@ -1,8 +1,15 @@
 name: Integration tests
 
-# These tests download data from DWD, so they depend on the network and on DWD not
-# revising its records. That is why they do not run on pull requests.
+# These tests download data from DWD, so a failure can come from the network or from DWD
+# revising its records, as well as from a change to the code. On pull requests this check
+# is therefore informational: do not make it required for merging.
 on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/test_dwd_integration.py'
+      - '.github/workflows/integration.yml'
+
   schedule:
     - cron: '0 5 * * 1'
 
