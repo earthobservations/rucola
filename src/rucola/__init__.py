@@ -36,7 +36,7 @@ from rucola._homogeneity import (
     TestResult,
     WorsleyTest,
 )
-from rucola._normalization import (  # noqa: F401, TC001
+from rucola._normalization import (  # noqa: F401
     BreakInfo,
     BreakPredicate,
     ConsensusRule,
@@ -49,6 +49,7 @@ from rucola._normalization import (  # noqa: F401, TC001
     StepIn,
     TestSignificant,
     YearBetween,
+    supported_values,
 )
 from rucola._preprocessing import _check_columns, _clean_dates, _clean_values
 from rucola._results import (
@@ -634,7 +635,7 @@ class Rucola:
                 q = compute_q_series(wide[cid], ref, cfg.mode)
                 if not _can_test(q):
                     continue
-                tr_list = [t.detect(q, years) for t in _tests]
+                tr_list = [t.detect_past_edges(q, years) for t in _tests]
                 states[cid].neighbors_by_step[step] = nbrs
                 results[cid] = (tr_list, nbrs, q)
             return results
@@ -659,7 +660,8 @@ class Rucola:
                 neutral = 1.0 if cfg.mode == "ratio" else 0.0
                 applied = apply and is_inh and break_year is not None
                 if is_inh and break_year is not None:
-                    f = compute_correction_factor(q, years, break_year, cfg.mode)
+                    values = supported_values(q, years, tr_list, break_year)
+                    f = compute_correction_factor(values, years, break_year, cfg.mode)
                 else:
                     f = neutral
                 if applied:
@@ -798,13 +800,14 @@ class Rucola:
             ref_6a = build_reference_series(partial_wide, nbrs6a, cfg.mode)
             q_6a = compute_q_series(partial_wide[cid], ref_6a, cfg.mode)
             if nbrs6a and _can_test(q_6a):
-                tr_6a = [t.detect(q_6a, years[start_idx:]) for t in _tests]
+                tr_6a = [t.detect_past_edges(q_6a, years[start_idx:]) for t in _tests]
                 states[cid].neighbors_by_step[61] = nbrs6a
                 inh_6a = _meets_consensus(tr_6a)
                 br_6a = _resolve_break(tr_6a)
                 neutral = 1.0 if cfg.mode == "ratio" else 0.0
                 if inh_6a and br_6a is not None:
-                    f_6a = compute_correction_factor(q_6a, years[start_idx:], br_6a, cfg.mode)
+                    values = supported_values(q_6a, years[start_idx:], tr_6a, br_6a)
+                    f_6a = compute_correction_factor(values, years[start_idx:], br_6a, cfg.mode)
                     states[cid].annual_current = apply_correction(
                         states[cid].annual_current,
                         years,
@@ -831,13 +834,14 @@ class Rucola:
             ref_6b = build_reference_series(wide6b, nbrs6b, cfg.mode)
             q_6b = compute_q_series(wide6b[cid], ref_6b, cfg.mode)
             if nbrs6b and _can_test(q_6b):
-                tr_6b = [t.detect(q_6b, years) for t in _tests]
+                tr_6b = [t.detect_past_edges(q_6b, years) for t in _tests]
                 states[cid].neighbors_by_step[62] = nbrs6b
                 inh_6b = _meets_consensus(tr_6b)
                 br_6b = _resolve_break(tr_6b)
                 neutral = 1.0 if cfg.mode == "ratio" else 0.0
                 if inh_6b and br_6b is not None:
-                    f_6b = compute_correction_factor(q_6b, years, br_6b, cfg.mode)
+                    values = supported_values(q_6b, years, tr_6b, br_6b)
+                    f_6b = compute_correction_factor(values, years, br_6b, cfg.mode)
                     states[cid].annual_current = apply_correction(
                         states[cid].annual_current,
                         years,
@@ -873,7 +877,7 @@ class Rucola:
             wide6c = build_wide()
             ref_6c = build_reference_series(wide6c, nbrs6b, cfg.mode)
             q_6c = compute_q_series(wide6c[cid], ref_6c, cfg.mode)
-            tr_6c = [t.detect(q_6c, years) for t in _tests]
+            tr_6c = [t.detect_past_edges(q_6c, years) for t in _tests]
             still_inh = _meets_consensus(tr_6c)
             states[cid].detections_by_step[63] = DetectionRecord(
                 step=63,
