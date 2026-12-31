@@ -993,15 +993,19 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 <li><code>winsorize_outliers(wet_threshold=...)</code>.</li>
 <li><code>RunConfig(correlation_method="first_difference")</code> to select and weight reference stations by the correlation of year-to-year changes (default <code>"raw"</code>), <code>RunConfig.min_overlap_years</code> (default 10) and <code>RunConfig.min_neighbors</code> (default 1).</li>
 <li>Documentation: a daily-data-to-homogenized-series example.</li>
+<li>Python 3.15 support.</li>
+<li>Project links (documentation, repository, issues, changelog) and more keywords and classifiers in the package metadata, shown on PyPI from the next release.</li>
 <li><code>p_value(test_result)</code>: a p-value comparable between tests (all built-in tests but STARS), <code>RunConfig(rank_by="p_value")</code> to take the break year from the test with the smallest one, and <code>RunConfig(break_window_years=...)</code> to make tests agree on the year during detection. Both options are off by default. Ranking by p-value is mostly less accurate at locating breaks (see the normalization guide).</li>
 <li><code>to_dict</code> / <code>from_dict</code> for <code>RunConfig</code> and <code>NormalizationConfig</code>. Results now store the configurations and rucola versions that produced them, and <code>DetectionRecord.q_series</code> the Q-series of each applied break. Saved results from 0.1.0 still load.</li>
 </ul>
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
 <ul>
+<li><strong>Breaking:</strong> Polars 2 is now required (<code>&gt;=2.0.0,&lt;3.0.0</code>). Polars 1 is no longer supported.</li>
+<li><strong>Breaking:</strong> The <code>duckdb</code> extra now requires DuckDB 2 (<code>&gt;=2.0.0,&lt;3.0.0</code>) and PyArrow 26 or newer; DuckDB 1.x is no longer supported by the extra. Database files written by DuckDB 1.x still load, but DuckDB 1.x cannot read files newly created by DuckDB 2 with its default storage version.</li>
+<li>The <code>tqdm</code> extra now requires tqdm 4.21.0 or newer; older releases fail with rucola's progress bar.</li>
 <li><code>normalize()</code> corrections keep the step that detected them instead of <code>step=0</code>, which now marks manual overrides only. <code>HomogenizationResult.corrections</code> no longer rounds factors to four decimals.</li>
 <li>Loading a saved result with an unknown format number raises a <code>ValueError</code>.</li>
 <li><code>NormalizationConfig.max_corrections_per_station</code> defaults to <code>None</code> (no cap) instead of 2, and applies to detected breaks only.</li>
-<li>The <code>duckdb</code> extra now requires DuckDB 2 (<code>&gt;=2.0.0,&lt;3.0.0</code>) and PyArrow 26 or newer; DuckDB 1.x is no longer supported by the extra. Database files written by DuckDB 1.x still load, but DuckDB 1.x cannot read files newly created by DuckDB 2 with its default storage version.</li>
 <li>The documentation is built with <a href="https://zensical.org/">Zensical</a> instead of MkDocs and Material for MkDocs. <code>zensical.toml</code> replaces <code>mkdocs.yml</code>, versions are still deployed with <code>mike</code> (Zensical's fork), and <code>poe docs-build</code> now fails on warnings such as broken links.</li>
 <li>The <code>latest</code> documentation is the newest release; the documentation of the <code>main</code> branch is published as <code>dev</code>.</li>
 <li>The DWD integration tests have their own workflow. It runs weekly, on demand, and on pull requests that change <code>src/</code>, the integration tests or that workflow, but no longer on pushes. The check is not required for merging, since it can also fail when DWD revises its data or the network is unavailable.</li>
@@ -1033,6 +1037,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 <p>Also:</p>
 <ul>
 <li>The <code>from_*</code> constructors report missing columns (e.g. <code>station_id</code>) instead of failing with a Polars error.</li>
+<li>Text <code>date</code> columns are still read as ISO dates, although Polars 2 no longer casts strings to dates. <code>Categorical</code> and <code>Enum</code> date columns, such as DuckDB <code>ENUM</code>, failed before.</li>
 <li>The <code>duckdb</code> extra now installs <code>pyarrow</code>, so <code>Rucola.from_duckdb</code> works after <code>pip install rucola[duckdb]</code>. If <code>pyarrow</code> is missing, the <code>ImportError</code> says how to install it.</li>
 <li>Failing tests now fail the Tests workflow, which also runs the slow tests on every matrix entry.</li>
 <li>A release is published to PyPI only after the tests pass.</li>

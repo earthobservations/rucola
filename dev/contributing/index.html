@@ -961,8 +961,9 @@
 <h2 id="setup">Setup<a class="headerlink" href="#setup" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/earthobservations/rucola
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="nb">cd</span><span class="w"> </span>rucola
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>uv<span class="w"> </span>sync<span class="w"> </span>--all-groups
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>uv<span class="w"> </span>sync<span class="w"> </span>--all-groups<span class="w"> </span>--python<span class="w"> </span><span class="m">3</span>.15+gil
 </code></pre></div>
+<p><code>+gil</code> keeps uv from picking a free-threaded Python build, for which Polars ships no wheels.</p>
 <h2 id="development-workflow">Development workflow<a class="headerlink" href="#development-workflow" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>poe<span class="w"> </span>format<span class="w">            </span><span class="c1"># auto-format with ruff</span>
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>poe<span class="w"> </span>lint<span class="w">              </span><span class="c1"># check formatting and linting</span>
@@ -979,7 +980,8 @@
 </code></pre></div>
 <p>CI runs the fast and slow tests before a release is published, and on pull requests that change
 code, dependencies, the Tests workflow, or a file with tested code examples (<code>README.md</code>,
-<code>docs/guide/quickstart.md</code>).</p>
+<code>docs/guide/quickstart.md</code>). They cover Python 3.12 to 3.15 with the versions in <code>uv.lock</code>,
+and Python 3.12 with the oldest supported Polars, DuckDB and PyArrow releases.</p>
 <p>The integration tests have their own workflow. It runs weekly, can be started manually, and runs on
 pull requests that change <code>src/</code>, the integration tests or that workflow. This check is not required
 for merging: a failure can come from your change, but also from DWD revising its data or from the
