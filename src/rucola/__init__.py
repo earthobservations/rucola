@@ -125,6 +125,14 @@ class RunConfig:
         Search radius for neighbors in km. ``None`` disables the filter.
     station_ids :
         Restrict the run to this subset of station IDs.
+    progress :
+        Show a ``tqdm`` progress bar (default: ``False``). Requires
+        ``pip install rucola[tqdm]``; without it a warning is issued and the
+        run continues without a bar.
+    on_step :
+        Optional callback ``on_step(step, description)``, called each time a
+        step finishes. It receives 2 to 6 as those steps are about to start,
+        then 7 with the description ``"done"``. It is never called with 1.
 
     """
 
@@ -160,8 +168,10 @@ class Rucola:
     Minimum required columns
     ------------------------
     stations : station_id (str), latitude (float), longitude (float)
-    values   : station_id (str), date (date/datetime), value (float),
-               parameter (str)
+    values   : station_id (str), date (date/datetime), value (float)
+
+    A ``parameter`` column in ``values`` is optional. If present, it must hold
+    only one distinct non-null value.
 
     References
     ----------
@@ -232,12 +242,13 @@ class Rucola:
         """
         try:
             import duckdb  # noqa: PLC0415
+            import pyarrow  # noqa: F401, ICN001, PLC0415  # needed by DuckDB's .pl()
         except ImportError as e:
-            msg = "DuckDB is required for from_duckdb(). Install it with: pip install rucola[duckdb]"
+            msg = "DuckDB and PyArrow are required for from_duckdb(). Install them with: pip install rucola[duckdb]"
             raise ImportError(msg) from e
         with duckdb.connect(str(path), read_only=True) as con:
-            stations = con.execute(f"SELECT * FROM {stations_table}").pl() if stations_table else None  # noqa: S608
-            values = con.execute(f"SELECT * FROM {values_table}").pl()  # noqa: S608
+            stations = con.sql(f"SELECT * FROM {stations_table}").pl() if stations_table else None  # noqa: S608
+            values = con.sql(f"SELECT * FROM {values_table}").pl()  # noqa: S608
         return cls._cast(values, stations, parameter=parameter)
 
     @classmethod
@@ -282,8 +293,13 @@ class Rucola:
 
         Overview
         --------
-        Step 0 (pre-processing): Winsorize daily values to P_out = q_0.75 + 3·IQR
-                                  per station, then aggregate to annual totals.
+        Step 0 (preparation): check that ``values`` has at most one record per
+        station and year, then pivot it to one column per station. Stations with
+        fewer than ``min_series_years`` non-null years, or with a gap longer than
+        ``max_gap_years``, are labelled INSUFFICIENT_DATA and left out.
+        ``run()`` neither winsorizes nor aggregates: do that beforehand, e.g.
+        with ``winsorize_outliers`` and ``compute_annual_totals`` /
+        ``compute_annual_means`` from ``rucola._preprocessing``.
 
         Steps 1–6 iteratively refine the reference station pool and apply
         corrections. Each step tests a subset of candidate stations using a

@@ -28,11 +28,11 @@ reference stations.
 
 **Ratio mode** (multiplicative, for precipitation):
 
-$$Q_t = \frac{P_t^{(i)}}{\bar{G}_t}$$
+$$Q_t = \frac{P_t^{(i)} / \bar{P}^{(i)}}{G_t}$$
 
-where $P_t^{(i)}$ is the candidate value and $\bar{G}_t$ is the
-correlation-weighted mean of reference stations, each normalized by their
-long-term mean:
+where $P_t^{(i)}$ is the candidate value, $\bar{P}^{(i)}$ is the candidate's
+own mean, and $G_t$ is the correlation-weighted mean of reference stations,
+each likewise normalized by their long-term mean:
 
 $$G_t = \frac{\sum_j r_j^2 \cdot P_t^{(j)} / \bar{P}^{(j)}}{\sum_j r_j^2}$$
 
@@ -52,8 +52,11 @@ selected from the pool of available stations based on:
    (default 0.5) over at least 10 overlapping years are considered
 2. **Distance** (optional) — if `max_distance_km` is set, stations beyond that
    radius are excluded before correlation is computed
-3. **Group membership** — in later steps, only stations already classified as
-   homogeneous are eligible as references
+3. **Group membership** — each step restricts the pool to certain groups: step 1
+   uses all stations, steps 2 and 3 use homogeneous and corrected inhomogeneous
+   stations, and steps 4 to 6 use only stations classified as homogeneous
+   (including those homogeneous after correction); see
+   [the six steps](#the-six-steps)
 
 ## Statistical tests
 
@@ -116,11 +119,12 @@ eligibility as references in subsequent steps.
 | **5** | I4 | H4 + HC4 | HC5, IC5 |
 | **6** | IC4 + IC5 | H4 + HC4 + HC5 | HCC6, ICC6 |
 
-After each step, detected breaks are corrected *in-place* before the next step
-begins. Step 6 applies a two-pass double-break correction: first the later
-break is corrected on the post-first-break sub-series (6a), then the earlier
-break is corrected on the full series (6b). A final diagnostic re-test (6c)
-checks the doubly-corrected series against the same reference pool — if the
+Detected breaks are corrected *in-place* before the next step begins (step 3
+only classifies and applies no correction). Step 6 applies a two-pass
+double-break correction: first the later break is corrected on the
+post-first-break sub-series (6a), then the earlier break is corrected on the
+full series (6b). A final diagnostic re-test (6c) checks the doubly-corrected
+series against the same reference pool — if the
 consensus still flags an inhomogeneity, the station is classified `ICC6`
 ("still inhomogeneous after two corrections", González-Rouco et al. 2001);
 otherwise `HCC6`. The 6c result is stored as a `DetectionRecord` for
@@ -146,7 +150,7 @@ The `NormalizationConfig` controls:
   in agreement on the same break year
 - **tiebreak** — what to do when consensus is not reached
 - **min_correction_magnitude** — ignore corrections below this threshold
-- **max_corrections_per_station** — cap on the number of breaks applied
+- **max_corrections_per_station** — cap on the number of breaks applied per station, including manual overrides (default: 2)
 
 ### Step size estimation
 
@@ -170,14 +174,16 @@ against the reference pool, $f$ isolates the station-specific shift.
 ### Applying the correction
 
 **Ratio correction** (precipitation): multiply all values *before* the break
-by the inverse of the ratio factor:
+by the ratio factor:
 
-$$P_t^{\text{corr}} = P_t \cdot f^{-1}, \quad t < t_{\text{break}}$$
+$$P_t^{\text{corr}} = P_t \cdot f_{\text{ratio}}, \quad t < t_{\text{break}}$$
 
-**Difference correction** (temperature): subtract the additive factor from all
-values before the break:
+**Difference correction** (temperature): add the additive offset to all values
+before the break:
 
-$$T_t^{\text{corr}} = T_t - f, \quad t < t_{\text{break}}$$
+$$T_t^{\text{corr}} = T_t + f_{\text{diff}}, \quad t < t_{\text{break}}$$
+
+In both modes the values from the break year onwards are left unchanged.
 
 ## References
 

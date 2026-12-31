@@ -40,7 +40,8 @@ class BreakInfo:
     factor :
         Correction factor (ratio: multiplicative; difference: additive).
     step :
-        Procedure step (1–6) at which this break was detected.
+        Procedure step at which this break was detected: 1, 2, 4, 5, or 61 / 62
+        for the two passes of step 6.
     mode :
         Correction mode — ``"ratio"`` or ``"difference"``.
     test_results :
@@ -196,7 +197,9 @@ class StepIn(BreakPredicate):
     Parameters
     ----------
     steps :
-        Set of step numbers to accept (1–6; step 6 is represented as 61/62 internally).
+        Set of step numbers to accept: 1, 2, 4, 5, and 61 / 62 for the two passes
+        (6a / 6b) of step 6. ``6`` matches nothing, and neither does ``3``,
+        because step 3 only classifies and records no detections.
 
     """
 
@@ -252,7 +255,8 @@ class MagnitudeAbove(BreakPredicate):
     Parameters
     ----------
     threshold :
-        Minimum absolute correction magnitude.
+        Absolute correction magnitude a break must exceed. The comparison is
+        strict: a magnitude equal to the threshold is rejected.
 
     """
 
@@ -282,7 +286,8 @@ class SignalAbove(BreakPredicate):
     Parameters
     ----------
     threshold :
-        Minimum relative signal required across any test result.
+        Relative signal that at least one test result must exceed. The comparison
+        is strict: a signal equal to the threshold is rejected.
 
     """
 
@@ -305,6 +310,9 @@ class SignalAbove(BreakPredicate):
 @dataclass(frozen=True)
 class NSignificantAbove(BreakPredicate):
     """Accept breaks where at least ``n`` tests are significant.
+
+    The bound is inclusive (``>= n``), unlike :class:`MagnitudeAbove` and
+    :class:`SignalAbove`, which are strict.
 
     Provides finer control than the ``consensus`` rule on
     :class:`NormalizationConfig`, which uses relative thresholds
@@ -338,6 +346,9 @@ class NeighborCountAbove(BreakPredicate):
 
     Breaks built from very few neighbors are less reliable. This predicate
     lets you discard detections that lacked a solid reference pool.
+
+    The bound is inclusive (``>= n``), unlike :class:`MagnitudeAbove` and
+    :class:`SignalAbove`, which are strict.
 
     Parameters
     ----------
@@ -456,7 +467,9 @@ class NormalizationConfig:
         a break (default: 1.0). Should match the value used on the
         :class:`HomogenizationTest` instances during detection.
     max_corrections_per_station :
-        Cap on the number of breaks applied per station.
+        Cap on the number of breaks applied per station (default: 2). Breaks are
+        sorted by year and only the earliest are kept; this includes
+        ``overrides``.
     predicate :
         Optional :class:`BreakPredicate` (or composed predicate) to filter
         which detected breaks are accepted. Fully serializable.
@@ -475,7 +488,9 @@ class NormalizationConfig:
     overrides :
         Per-station manual corrections that *replace* the algorithmically
         detected breaks entirely. Dict mapping station_id to a list of
-        ``(break_year, factor)`` tuples.
+        ``(break_year, factor)`` tuples. Overrides skip all filters but are
+        still limited by ``max_corrections_per_station``; further ones are
+        silently dropped, so raise the cap if a station needs more.
 
     """
 

@@ -28,6 +28,15 @@ poe test-slow         # tests that run the full 6-step procedure
 poe test-integration  # tests that call the DWD API (requires network)
 ```
 
+CI runs the fast and slow tests before a release is published, and on pull requests that change
+code, dependencies, the Tests workflow, or a file with tested code examples (`README.md`,
+`docs/guide/quickstart.md`).
+
+The integration tests have their own workflow. It runs weekly, can be started manually, and runs on
+pull requests that change `src/`, the integration tests or that workflow. This check is not required
+for merging: a failure can come from your change, but also from DWD revising its data or from the
+network.
+
 ## Security and hygiene
 
 ```bash
@@ -42,7 +51,7 @@ poe zizmor            # audit GitHub Actions workflows
 src/rucola/
 ├── __init__.py          # Rucola, RunConfig — public API and 6-step procedure
 ├── _algorithms.py       # haversine, Q-series, neighbor selection, correction
-├── _homogeneity.py      # SNHT, Buishand, Pettitt, Worsley, Easterling-Peterson
+├── _homogeneity.py      # SNHT, Buishand, Pettitt, Worsley, Easterling-Peterson, STARS
 ├── _normalization.py    # NormalizationConfig, Normalizer
 ├── _preprocessing.py    # winsorize_outliers, compute_annual_totals/means
 └── _results.py          # DetectionResult, HomogenizationResult, serialization
