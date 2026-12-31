@@ -3,6 +3,7 @@
 # ruff: noqa: PLR2004  # years and factors are the data of these tests
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
 import random
@@ -24,10 +25,12 @@ from rucola._results import (
     StationDetection,
     StationResult,
 )
+from rucola._significance import strongest
 
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from rucola._normalization import BreakInfo
     from rucola._significance import RankBy
 
 pytestmark = pytest.mark.unit
@@ -645,3 +648,68 @@ def test_recording_settings_does_not_change_them() -> None:
     """NumPy numbers become plain ones; an infinite gap limit stays infinite."""
     d = rucola.RunConfig(max_gap_years=math.inf).to_dict()  # ty: ignore[invalid-argument-type]
     assert d["max_gap_years"] == math.inf
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        _tr(1980, stat=0.0),
+        dataclasses.replace(_tr(1980, stat=2.0), n_years=3),
+        # a statistic far below the 5 % point of Buishand's table
+        _tr(1980, stat=0.01, name="buishand"),
+        # without the tested years, the distribution cannot be computed
+        _tr(1980, stat=1.0, name="easterling_peterson"),
+    ],
+    ids=["no signal", "too few years", "weak Buishand signal", "no tested years"],
+)
+def test_no_evidence_gives_a_p_value_of_one(result: TestResult) -> None:
+    """Such a result never outranks a real signal."""
+    assert rucola.p_value(result) == 1.0
+    assert strongest([result, _tr(1990)], rank_by="p_value").break_year == 1990
+
+
+class _Since1980(rucola.BreakPredicate):
+    """A user's predicate that cannot be saved."""
+
+    def __call__(self, info: BreakInfo) -> bool:
+        return info.break_year >= 1980
+
+    def to_dict(self) -> dict:
+        msg = "not serialisable"
+        raise NotImplementedError(msg)
+
+
+def test_predicate_that_cannot_be_saved_still_applies() -> None:
+    """The result is computed; only the settings are missing from it, with a warning."""
+    with pytest.warns(UserWarning, match="not serialisable"):
+        result = _two_breaks().normalize(rucola.NormalizationConfig(predicate=_Since1980()))
+
+    assert result.normalization_config is None
+    assert [c.break_year for c in result.station_results["S1"].corrections] == [1990]
+    json.dumps(result.to_dict())
+
+
+def test_untestable_station_keeps_its_label_when_a_break_is_rejected() -> None:
+    """Rejecting a correction does not make an untested station homogeneous."""
+    detection = _two_breaks()
+    detection.station_detections["S1"].group = "UNTESTABLE"
+
+    result = detection.normalize(rucola.NormalizationConfig(predicate=rucola.YearBetween(min=2500)))
+
+    assert result.station_results["S1"].corrections == []
+    assert result.station_results["S1"].group == "UNTESTABLE"
+
+
+def test_summary_without_recorded_neighbors_counts_none() -> None:
+    """Results of stations that were never compared have no neighbors to count."""
+    result = _two_breaks().normalize()
+
+    assert result.summary["n_neighbors"].to_list() == [0]
+
+
+def test_boolean_settings_stay_boolean() -> None:
+    """A flag of a custom test is not recorded as a number."""
+    test = _Fixed("a", 1970, 20.0)
+    test.alpha = True
+
+    assert rucola.RunConfig(tests=[test]).to_dict()["tests"][0]["alpha"] is True

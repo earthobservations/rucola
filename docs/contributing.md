@@ -5,8 +5,10 @@
 ```bash
 git clone https://github.com/earthobservations/rucola
 cd rucola
-uv sync --all-groups
+uv sync --all-groups --python 3.15+gil
 ```
+
+`+gil` keeps uv from picking a free-threaded Python build, for which Polars ships no wheels.
 
 ## Development workflow
 
@@ -27,6 +29,16 @@ poe test-unit         # pure function tests, no I/O
 poe test-slow         # tests that run the full 6-step procedure
 poe test-integration  # tests that call the DWD API (requires network)
 ```
+
+CI runs the fast and slow tests before a release is published, and on pull requests that change
+code, dependencies, the Tests workflow, or a file with tested code examples (`README.md`,
+`docs/guide/quickstart.md`). They cover Python 3.12 to 3.15 with the versions in `uv.lock`,
+and Python 3.12 with the oldest supported Polars, DuckDB and PyArrow releases.
+
+The integration tests have their own workflow. It runs weekly, can be started manually, and runs on
+pull requests that change `src/`, the integration tests or that workflow. This check is not required
+for merging: a failure can come from your change, but also from DWD revising its data or from the
+network.
 
 ## Security and hygiene
 

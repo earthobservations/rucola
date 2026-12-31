@@ -7,6 +7,9 @@ on:
 
   workflow_dispatch:
 
+  # release.yml runs these tests before publishing
+  workflow_call:
+
 concurrency:
   cancel-in-progress: true
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -25,6 +28,9 @@ jobs:
 
       - uses: dorny/paths-filter@v4
         id: filter
+        # A release always runs the tests. Only the step is skipped: a skipped job would
+        # also skip the jobs that depend on it.
+        if: github.event_name != 'release'
         with:
           filters: |
             src:
@@ -32,23 +38,26 @@ jobs:
               - 'tests/**'
               - 'pyproject.toml'
               - 'uv.lock'
+              # tests/test_readme.py runs the code blocks of these files
+              - 'README.md'
+              - 'docs/guide/quickstart.md'
+              - '.github/workflows/tests.yml'
 
   tests:
     needs: filter
-    if: needs.filter.outputs.src == 'true' || github.event_name == 'workflow_dispatch'
+    if: needs.filter.outputs.src == 'true' || github.event_name == 'workflow_dispatch' || github.event_name == 'release'
     runs-on: ${{ matrix.os }}
 
     strategy:
+      fail-fast: false
       matrix:
         os: [ "ubuntu-latest" ]
-        python-version: [ "3.12", "3.13", "3.14" ]
+        python-version: [ "3.12", "3.13", "3.14", "3.15" ]
         include:
           - os: "windows-latest"
-            python-version: "3.14"
+            python-version: "3.15"
           - os: "macos-latest"
-            python-version: "3.14"
-
-    continue-on-error: true
+            python-version: "3.15"
 
     env:
       OS: ${{ matrix.os }}
@@ -70,3 +79,31 @@ jobs:
 
       - name: Run tests
         run: uv run poe test
+
+      - name: Run slow tests
+        run: uv run poe test-slow
+
+  # checks the oldest Polars, DuckDB and PyArrow releases that rucola allows; keep in step with pyproject.toml
+  oldest-versions:
+    needs: filter
+    if: needs.filter.outputs.src == 'true' || github.event_name == 'workflow_dispatch' || github.event_name == 'release'
+    runs-on: ubuntu-latest
+    name: Python 3.12 with the oldest dependencies
+    steps:
+      - name: Acquire sources
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install project
+        run: |
+          uv sync --group test --extra duckdb
+          uv pip install polars==2.0.0 duckdb==2.0.0 pyarrow==26.0.0
+
+      # --no-sync keeps uv from restoring the locked versions
+      - name: Run tests
+        run: uv run --no-sync pytest -m 'not integration'

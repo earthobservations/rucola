@@ -1,0 +1,67 @@
+name: Integration tests
+
+# These tests download data from DWD, so a failure can come from the network or from DWD
+# revising its records, as well as from a change to the code. On pull requests this check
+# is therefore informational: do not make it required for merging.
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/test_dwd_integration.py'
+      - '.github/workflows/integration.yml'
+
+  schedule:
+    - cron: '0 5 * * 1'
+
+  workflow_dispatch:
+
+concurrency:
+  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+env:
+  OS: "ubuntu-latest"
+  PYTHON: "3.15"
+
+permissions: {}
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    environment: codecov
+    permissions:
+      contents: read
+    steps:
+      - name: Acquire sources
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: ${{ env.PYTHON }}
+
+      - name: Install project
+        run: uv sync --group test --extra duckdb
+
+      - name: Run integration tests with coverage
+        run: uv run poe coverage-integration
+
+      - name: Upload integration coverage to Codecov
+        if: ${{ !cancelled() }}
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./coverage-integration.xml
+          env_vars: OS,PYTHON
+          flags: integration
+          fail_ci_if_error: false
+
+      - name: Upload integration test results to Codecov
+        if: ${{ !cancelled() }}
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./junit-integration.xml
+          flags: integration
+          report_type: test_results
