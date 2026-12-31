@@ -17,11 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `winsorize_outliers(wet_threshold=...)`.
 - `RunConfig(correlation_method="first_difference")` to select and weight reference stations by the correlation of year-to-year changes (default `"raw"`), `RunConfig.min_overlap_years` (default 10) and `RunConfig.min_neighbors` (default 1).
 - Documentation: a daily-data-to-homogenized-series example.
+- Python 3.15 support.
+- Project links (documentation, repository, issues, changelog) and more keywords and classifiers in the package metadata, shown on PyPI from the next release.
 - `p_value(test_result)`: a p-value comparable between tests (all built-in tests but STARS), `RunConfig(rank_by="p_value")` to take the break year from the test with the smallest one, and `RunConfig(break_window_years=...)` to make tests agree on the year during detection. Both options are off by default. Ranking by p-value is mostly less accurate at locating breaks (see the normalization guide).
 - `to_dict` / `from_dict` for `RunConfig` and `NormalizationConfig`. Results now store the configurations and rucola versions that produced them, and `DetectionRecord.q_series` the Q-series of each applied break. Saved results from 0.1.0 still load.
 
 ### Changed
 
+- The `tqdm` extra now requires tqdm 4.21.0 or newer; older releases fail with rucola's progress bar.
+- Polars 2 is now allowed (`>=1.41.2,<3.0.0`). On Python 3.15 Polars 2 is required, because Polars 1 does not work there. On Python 3.12 to 3.14 Polars 1 is still supported, but installers pick Polars 2 unless something else holds it back; pin `polars<2` to stay on Polars 1.
 - `normalize()` corrections keep the step that detected them instead of `step=0`, which now marks manual overrides only. `HomogenizationResult.corrections` no longer rounds factors to four decimals.
 - Loading a saved result with an unknown format number raises a `ValueError`.
 - `NormalizationConfig.max_corrections_per_station` defaults to `None` (no cap) instead of 2, and applies to detected breaks only.
@@ -32,13 +36,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The DWD integration tests have their own workflow. It runs weekly, on demand, and on pull requests that change `src/`, the integration tests or that workflow, but no longer on pushes. The check is not required for merging, since it can also fail when DWD revises its data or the network is unavailable.
 
 ### Fixed
-
-- Failing tests now fail the Tests workflow, which also runs the slow tests on every matrix entry.
-- A release is published to PyPI only after the tests pass.
-
-### Fixed
-
-- The `duckdb` extra now installs `pyarrow`, so `Rucola.from_duckdb` works after `pip install rucola[duckdb]`. If `pyarrow` is missing, the `ImportError` says how to install it.
 
 These can change results compared with 0.1.0:
 
@@ -69,6 +66,13 @@ Also:
 - Documentation: `StepIn` step numbers (step 6 is `61`/`62`; 1, 3, 5 and 6 match nothing), the inclusive `NSignificantAbove` / `NeighborCountAbove` thresholds, the optional `parameter` column, `RunConfig.progress` / `on_step`, the project layout and the changelog links.
 - Documentation: what `Rucola.run()` does before step 1 (it neither winsorizes nor aggregates), which stations serve as references at each step, and the documentation site description.
 - Documentation: the `MagnitudeAbove` / `SignalAbove` thresholds are strict.
+
+And:
+
+- With Polars 2, text `date` columns (including `Categorical` and `Enum`) are still read as ISO dates; Polars 2 no longer casts strings to dates. `Categorical` and `Enum` date columns, such as DuckDB `ENUM`, failed before.
+- The `duckdb` extra now installs `pyarrow`, so `Rucola.from_duckdb` works after `pip install rucola[duckdb]`. If `pyarrow` is missing, the `ImportError` says how to install it.
+- Failing tests now fail the Tests workflow, which also runs the slow tests on every matrix entry.
+- A release is published to PyPI only after the tests pass.
 
 ## [0.1.0] - 2026-06-17
 

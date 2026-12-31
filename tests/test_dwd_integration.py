@@ -22,7 +22,7 @@ import rucola
 if TYPE_CHECKING:
     from rucola._algorithms import CorrectionMode
 
-_SQL = "state = 'Sachsen'"
+_SQL = "region = 'Sachsen'"
 _MIN_BREAK_YEAR = 1800
 _GROUP_TOLERANCE = 5
 _CORRECTION_TOLERANCE = 10
@@ -42,7 +42,7 @@ class _Scenario:
 
 
 _PRECIPITATION = _Scenario(
-    wd_parameter=("annual", "more_precip", "precipitation_height"),
+    wd_parameter=("annual", "more_precip", "precipitation_amount"),
     mode="ratio",
     n_stations=380,
     expected_groups={
@@ -94,11 +94,11 @@ def _run_scenario(scenario: _Scenario) -> None:
     frames = [
         r.df.select(
             pl.col("station_id"),
-            pl.col("date").dt.replace_time_zone(None).cast(pl.Date).alias("date"),
+            pl.col("timestamp").dt.replace_time_zone(None).cast(pl.Date).alias("date"),
             pl.col("value"),
             pl.col("parameter"),
         )
-        for r in station_result.values.query()
+        for r in station_result.values().query()
     ]
     assert frames, "No value frames returned from wetterdienst"
     values = pl.concat(frames).sort("station_id", "date")

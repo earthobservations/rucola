@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
+import duckdb
 import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
@@ -118,3 +119,71 @@ def test_from_polars_reports_missing_station_id(values_df: pl.DataFrame, station
     frames[table] = frames[table].drop("station_id")
     with pytest.raises(ValueError, match=rf"`{table}` is missing required column\(s\): \['station_id'\]"):
         rucola.Rucola.from_polars(frames["values"], frames["stations"])
+
+
+# Polars 2 removed the cast from String to Date, so text dates are parsed by rucola itself.
+_TEXT_DATES = ["1990-12-31", "1991-1-5", " 1992-01-01", "1993-01-01 \n", "1994 - 01 - 01", "+1995-01-01"]
+_PARSED_DATES = [date(1990, 12, 31), date(1991, 1, 5), *(date(y, 1, 1) for y in range(1992, 1996))]
+
+
+@pytest.mark.parametrize("dtype", [pl.String, pl.Categorical, pl.Enum(_TEXT_DATES)], ids=["str", "cat", "enum"])
+def test_text_dates_are_parsed(dtype: Any) -> None:  # noqa: ANN401
+    """ISO dates given as text are read, whatever the string type."""
+    values = pl.DataFrame({"station_id": "S1", "date": pl.Series(_TEXT_DATES, dtype=dtype), "value": 1.0})
+    for r in (rucola.Rucola(values), rucola.Rucola.from_polars(values)):
+        assert r.values["date"].to_list() == _PARSED_DATES
+
+
+@pytest.mark.parametrize(
+    "aggregate",
+    [
+        rucola.compute_annual_totals,
+        rucola.compute_annual_means,
+        rucola.compute_monthly_totals,
+        rucola.compute_monthly_means,
+    ],
+)
+def test_aggregation_accepts_text_dates(aggregate: Any) -> None:  # noqa: ANN401
+    """Aggregating text dates gives the same result as aggregating dates."""
+    dates = pl.date_range(date(1990, 1, 1), date(1991, 12, 31), eager=True)
+    values = pl.DataFrame({"station_id": "S1", "date": dates, "value": 1.0})
+    text = values.with_columns(pl.col("date").dt.strftime("%Y-%m-%d"))
+    assert_frame_equal(aggregate(text), aggregate(values))
+
+
+@pytest.mark.parametrize(
+    "bad", ["1990-02-30", "1990-01-01T00:00:00", "1990-01-01 00:00:00", "1990/01/01", "19900101", "1990", ""]
+)
+def test_invalid_text_date_raises(bad: str) -> None:
+    """Text that is not an ISO date, including a date with a time, is rejected."""
+    values = pl.DataFrame({"station_id": ["S1", "S1"], "date": ["1989-01-01", bad], "value": [1.0, 2.0]})
+    for load in (rucola.Rucola.from_polars, rucola.compute_annual_means):
+        with pytest.raises(pl.exceptions.InvalidOperationError, match="date"):
+            load(values)
+
+
+@pytest.mark.parametrize("dates", [["1990-01-01", None], [None, None]], ids=["one", "all"])
+def test_null_text_date_is_missing(dates: list[str | None]) -> None:
+    """A null among text dates is reported as a missing date."""
+    values = pl.DataFrame({"station_id": "S1", "date": pl.Series(dates, dtype=pl.String), "value": 1.0})
+    with pytest.raises(ValueError, match="missing date"):
+        rucola.Rucola.from_polars(values)
+
+
+def test_from_csv_parses_dates_that_stay_text(tmp_path: Path) -> None:
+    """Dates that the CSV reader leaves as text are parsed."""
+    path = tmp_path / "values.csv"
+    path.write_text('station_id,date,value\nS1," 1990-01-01 ",1.0\nS1," 1991-01-01 ",2.0\n')
+    assert pl.read_csv(path, try_parse_dates=True)["date"].dtype == pl.String
+    assert rucola.Rucola.from_csv(path).values["date"].to_list() == [date(1990, 1, 1), date(1991, 1, 1)]
+
+
+@pytest.mark.parametrize("sql_type", ["VARCHAR", "ENUM ('1990-01-01', '1991-01-01')"], ids=["varchar", "enum"])
+def test_from_duckdb_parses_text_dates(sql_type: str, tmp_path: Path) -> None:
+    """Text date columns of a DuckDB table are parsed."""
+    path = tmp_path / "data.duckdb"
+    with duckdb.connect(str(path)) as con:
+        con.execute(f'CREATE TABLE "values" (station_id VARCHAR, date {sql_type}, value DOUBLE)')
+        con.execute("""INSERT INTO "values" VALUES ('S1', '1990-01-01', 1.0), ('S1', '1991-01-01', 2.0)""")
+    r = rucola.Rucola.from_duckdb(path, stations_table=None)
+    assert r.values["date"].to_list() == [date(1990, 1, 1), date(1991, 1, 1)]

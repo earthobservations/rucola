@@ -52,12 +52,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ "ubuntu-latest" ]
-        python-version: [ "3.12", "3.13", "3.14" ]
+        python-version: [ "3.12", "3.13", "3.14", "3.15" ]
         include:
           - os: "windows-latest"
-            python-version: "3.14"
+            python-version: "3.15"
           - os: "macos-latest"
-            python-version: "3.14"
+            python-version: "3.15"
 
     env:
       OS: ${{ matrix.os }}
@@ -82,3 +82,28 @@ jobs:
 
       - name: Run slow tests
         run: uv run poe test-slow
+
+  # uv.lock holds Polars 2; this checks the oldest Polars 1 release that rucola still allows (Python < 3.15)
+  polars-1:
+    needs: filter
+    if: needs.filter.outputs.src == 'true' || github.event_name == 'workflow_dispatch' || github.event_name == 'release'
+    runs-on: ubuntu-latest
+    name: Python 3.12 with Polars 1
+    steps:
+      - name: Acquire sources
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install project
+        run: |
+          uv sync --group test --extra duckdb
+          uv pip install polars==1.41.2
+
+      # --no-sync keeps uv from restoring the locked Polars version
+      - name: Run tests
+        run: uv run --no-sync pytest -m 'not integration'

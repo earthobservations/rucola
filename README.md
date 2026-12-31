@@ -39,6 +39,8 @@ pip install rucola[duckdb]   # with DuckDB support
 pip install rucola[tqdm]     # with progress bar support
 ```
 
+rucola supports Python 3.12 to 3.15, with Polars 1.41.2 or newer 1.x releases, or Polars 2. Python 3.15 requires Polars 2, because Polars 1 does not work there. Free-threaded Python builds (such as 3.15t) are not supported, as Polars ships no wheels for them; uv may pick one, so request a regular build, for example with `uv venv --python 3.15+gil`.
+
 ## Quick start
 
 ```python
@@ -162,7 +164,7 @@ result    = rucola.HomogenizationResult.from_json("result.json")
 ```bash
 git clone https://github.com/earthobservations/rucola
 cd rucola
-uv sync --all-groups
+uv sync --all-groups --python 3.15+gil  # +gil: no free-threaded build, Polars has no wheels for them
 
 # code quality
 poe format            # auto-format with ruff
