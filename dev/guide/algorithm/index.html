@@ -527,6 +527,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Statistical tests">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#critical-values-and-false-positive-rates" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Critical values and false-positive rates
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -952,6 +969,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Statistical tests">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#critical-values-and-false-positive-rates" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Critical values and false-positive rates
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1129,6 +1163,55 @@ selected from the pool of available stations based on:</p>
 based on a configurable <code>alpha</code> level. When multiple tests are used, a
 <strong>consensus rule</strong> (<code>any</code>, <code>majority</code>, <code>unanimous</code>, or <code>strongest_signal</code>)
 determines whether a break is accepted.</p>
+<h3 id="critical-values-and-false-positive-rates">Critical values and false-positive rates<a class="headerlink" href="#critical-values-and-false-positive-rates" title="Permanent link">&para;</a></h3>
+<p>On a homogeneous series a test should report a break with probability <code>alpha</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Test</th>
+<th>Critical values</th>
+<th>Supported <code>alpha</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SNHT</td>
+<td>Simulated values of Khaliq &amp; Ouarda (2007), rescaled by <span class="arithmatex">\(n/(n-1)\)</span> because rucola standardises with divisor <span class="arithmatex">\(n\)</span></td>
+<td>0.01, 0.05, 0.10</td>
+</tr>
+<tr>
+<td>Buishand range</td>
+<td>Table of Buishand (1982)</td>
+<td>0.01, 0.05, 0.10</td>
+</tr>
+<tr>
+<td>Pettitt</td>
+<td>Analytical approximation of Pettitt (1979)</td>
+<td>any</td>
+</tr>
+<tr>
+<td>Worsley, Easterling–Peterson</td>
+<td>Computed from the improved Bonferroni bound of Worsley (1982) with Siegmund's discrete-time correction</td>
+<td>any</td>
+</tr>
+<tr>
+<td>STARS</td>
+<td>Student <span class="arithmatex">\(t\)</span> threshold applied to each year</td>
+<td>0.01, 0.05, 0.10</td>
+</tr>
+</tbody>
+</table>
+<p>The values assume independent, normally distributed Q-series values.
+<code>benchmarks/critical_values.py</code> checks SNHT, Buishand, Worsley and
+Easterling–Peterson for 20 to 150 years: without the edge guard the simulated
+rates are within about 10 % of <code>alpha</code> (for example 0.047–0.053 at 0.05).
+Breaks within <code>min_years_from_end</code> of an end are rejected afterwards, so fewer
+are accepted: with the default of 5 and <code>alpha=0.05</code>, about 0.02–0.04 for SNHT,
+Worsley and Easterling–Peterson, and 0.045–0.053 for Buishand.</p>
+<p><strong>STARS is different.</strong> <code>alpha</code> is the level of the threshold each year is
+compared with (Rodionov 2004), not of the whole series. With <code>alpha=0.05</code> and
+<code>l=10</code>, the simulated share of homogeneous series with at least one shift is
+about 0.01 for 20 years, 0.11 for 50, 0.15 for 100 and 0.17 for 150.</p>
 <h2 id="the-six-steps">The six steps<a class="headerlink" href="#the-six-steps" title="Permanent link">&para;</a></h2>
 <p>The procedure iterates through six steps, progressively refining the reference
 pool and correcting detected breaks. At each step, stations are classified into
@@ -1237,9 +1320,12 @@ before the break:</p>
 <ul>
 <li>González-Rouco et al. (2001), <em>J. Climate</em> 14(5):964–978. <a href="https://doi.org/10.1175/1520-0442(2001)014&lt;0964:QCAHOP&gt;2.0.CO;2">doi:10.1175/1520-0442(2001)014&lt;0964:QCAHOP&gt;2.0.CO;2</a></li>
 <li>Hawkins (1977), <em>Biometrika</em> 64(2):279–288. <a href="https://doi.org/10.1093/biomet/64.2.279">doi:10.1093/biomet/64.2.279</a> — edge-effect artefact in changepoint tests</li>
-<li>Alexandersson (1986), <em>Int. J. Climatol.</em> 6(6):661–675. <a href="https://doi.org/10.1002/joc.3370060607">doi:10.1002/joc.3370060607</a></li>
+<li>Alexandersson (1986), <em>J. Climatol.</em> 6(6):661–675. <a href="https://doi.org/10.1002/joc.3370060607">doi:10.1002/joc.3370060607</a></li>
 <li>Alexandersson &amp; Moberg (1997), <em>Int. J. Climatol.</em> 17(1):25–34. <a href="https://doi.org/10.1002/(SICI)1097-0088(199701)17:1&lt;25::AID-JOC103&gt;3.0.CO;2-J">doi:10.1002/(SICI)1097-0088(199701)17:1&lt;25::AID-JOC103&gt;3.0.CO;2-J</a></li>
-<li>Buishand (1982), <em>J. Hydrol.</em> 58(1–2):11–29. <a href="https://doi.org/10.1016/0022-1694(82)90066-X">doi:10.1016/0022-1694(82)90066-X</a></li>
+<li>Khaliq &amp; Ouarda (2007), <em>Int. J. Climatol.</em> 27(5):681–687. <a href="https://doi.org/10.1002/joc.1438">doi:10.1002/joc.1438</a> — SNHT critical values</li>
+<li>Worsley (1982), <em>Biometrika</em> 69(2):297–302. <a href="https://doi.org/10.1093/biomet/69.2.297">doi:10.1093/biomet/69.2.297</a> — improved Bonferroni inequality</li>
+<li>Siegmund &amp; Yakir (2007), <em>The Statistics of Gene Mapping</em>, Springer — discrete-time correction</li>
+<li>Buishand (1982), <em>J. Hydrol.</em> 58(1–2):11–27. <a href="https://doi.org/10.1016/0022-1694(82)90066-X">doi:10.1016/0022-1694(82)90066-X</a></li>
 <li>Pettitt (1979), <em>Appl. Stat.</em> 28(2):126–135. <a href="https://doi.org/10.2307/2346729">doi:10.2307/2346729</a></li>
 <li>Worsley (1979), <em>J. Amer. Statist. Assoc.</em> 74(366):365–367. <a href="https://doi.org/10.1080/01621459.1979.10482519">doi:10.1080/01621459.1979.10482519</a></li>
 <li>Easterling &amp; Peterson (1995), <em>Int. J. Climatol.</em> 15(4):369–377. <a href="https://doi.org/10.1002/joc.3370150403">doi:10.1002/joc.3370150403</a></li>
