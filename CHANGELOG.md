@@ -27,6 +27,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `PettittTest` computed an incorrect U statistic, which often misplaced the break (usually too late) and could both miss real breaks and report spurious ones. Results of runs that use this test will change (#35).
 
+### Fixed
+
+- Documentation: the algorithm guide gave the correction formulas inverted. Earlier values are multiplied by the ratio factor, or have the difference offset added. The guide also now divides the candidate by its own mean in the ratio Q-series and counts six tests.
+- Documentation: `StepIn` step numbers (step 6 is `61`/`62`, steps 3 and 6 match nothing), the inclusive `NSignificantAbove` / `NeighborCountAbove` thresholds, the optional `parameter` column, `RunConfig.progress` / `on_step`, the project layout and the changelog links.
+- Documentation: what `Rucola.run()` does before step 1 (it neither winsorizes nor aggregates), which stations serve as references at each step, and the documentation site description.
+- Documentation: manual `overrides` are still limited by `max_corrections_per_station`, and the `MagnitudeAbove` / `SignalAbove` thresholds are strict.
+
 ## [0.1.0] - 2026-06-17
 
 ### Added
@@ -44,5 +51,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `poe` tasks: `test`, `test-unit`, `test-slow`, `test-integration`, `test-all`, `check`, `lint`, `format`, `type`, `docs-serve`, `docs-build`, `audit`, `deptry`, `zizmor`, `coverage`.
 - Interactive `notebooks/saxony_station_homogenization.py` (marimo) with colour-coded group stat cards, group-breakdown stacked-bar chart, colour-coded category column on the detection summary table, colour emoji prefixes on station-picker labels, and a "Only stations with corrections" toggle for the Step 4 chart picker.
 
-[Unreleased]: https://github.com/gutzbenj/rucola/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/gutzbenj/rucola/releases/tag/v0.1.0
+[Unreleased]: https://github.com/earthobservations/rucola/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/earthobservations/rucola/releases/tag/v0.1.0

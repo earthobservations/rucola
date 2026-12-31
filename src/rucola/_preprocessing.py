@@ -42,6 +42,7 @@ def compute_annual_totals(
     Years with fewer than ``min_coverage × 365`` valid observations are set to
     null. Returns one row per (station_id, year) with a ``date`` column set to
     Jan 1 of each year, making the result directly compatible with ``Rucola``.
+    Requires ``station_id``, ``date``, ``value`` and ``parameter`` columns.
     """
     return (
         values.with_columns(pl.col("date").dt.year().alias("_year"))
@@ -70,6 +71,7 @@ def compute_annual_means(
 
     Years with fewer than ``min_coverage × 365`` valid observations are set to
     null. Returns one row per (station_id, year) compatible with ``Rucola``.
+    Requires ``station_id``, ``date``, ``value`` and ``parameter`` columns.
     """
     return (
         values.with_columns(pl.col("date").dt.year().alias("_year"))

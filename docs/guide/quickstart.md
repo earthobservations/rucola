@@ -7,9 +7,11 @@ rucola expects two DataFrames (or CSV files / DuckDB tables):
 | Table | Required columns |
 |---|---|
 | `stations` | `station_id`, `latitude`, `longitude` |
-| `values` | `station_id`, `date`, `value`, `parameter` |
+| `values` | `station_id`, `date`, `value` |
 
 Values must be pre-aggregated to **annual resolution** and pre-filtered to a **single parameter** before passing to `Rucola`.
+
+A `parameter` column in `values` is optional. If present, loading fails when it holds more than one distinct value. The helpers `compute_annual_totals` and `compute_annual_means` do require it.
 
 ## Loading data
 
@@ -54,6 +56,18 @@ detection = r.run(RunConfig(mode="difference"))
 ```
 
 `run()` returns a `DetectionResult` containing raw breakpoint data for every station across all six steps.
+
+## Progress reporting
+
+Set `progress=True` for a progress bar (requires `pip install rucola[tqdm]`; without it, a warning is issued and the run continues). For your own reporting, pass `on_step`, a callable receiving a step number and a description:
+
+```python
+detection = r.run(RunConfig(progress=True))
+
+detection = r.run(RunConfig(on_step=lambda step, desc: print(step, desc)))
+```
+
+`on_step` is called each time a step finishes and names what comes next: it receives the numbers 2 to 6 as those steps are about to start, and then 7 with the description `"done"`. It is never called with 1.
 
 ## Applying corrections
 
@@ -127,7 +141,7 @@ result = detection.normalize(
     )
 )
 
-# At least 3 tests agree and the reference pool had enough stations
+# At least 3 tests agree and at least 4 reference stations were used
 result = detection.normalize(
     NormalizationConfig(
         predicate=NSignificantAbove(3) & NeighborCountAbove(4)

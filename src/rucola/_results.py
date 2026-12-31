@@ -17,9 +17,9 @@ if TYPE_CHECKING:
 class CorrectionRecord:
     """One correction applied to a station's series."""
 
-    step: int  # procedure step (1–6) at which the correction was made
+    step: int  # run(): procedure step (1–6); normalize(): always 0
     break_year: int  # first year of the post-break (corrected-to) segment
-    factor: float  # multiplicative factor applied to pre-break values
+    factor: float  # multiplied with (ratio) or added to (difference) pre-break values
 
 
 @dataclass
