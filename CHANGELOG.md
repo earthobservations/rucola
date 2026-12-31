@@ -20,9 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- STARS: documented that `alpha` applies to each year, not to the whole series, so its false-positive rate grows with the series length. The calculation is unchanged.
+- The `duckdb` extra now requires DuckDB 2 (`>=2.0.0,<3.0.0`) and PyArrow 26 or newer; DuckDB 1.x is no longer supported by the extra. Database files written by DuckDB 1.x still load, but DuckDB 1.x cannot read files newly created by DuckDB 2 with its default storage version.
 - The documentation is built with [Zensical](https://zensical.org/) instead of MkDocs and Material for MkDocs. `zensical.toml` replaces `mkdocs.yml`, versions are still deployed with `mike` (Zensical's fork), and `poe docs-build` now fails on warnings such as broken links.
 - The `latest` documentation is the newest release; the documentation of the `main` branch is published as `dev`.
+- The DWD integration tests have their own workflow. It runs weekly, on demand, and on pull requests that change `src/`, the integration tests or that workflow, but no longer on pushes. The check is not required for merging, since it can also fail when DWD revises its data or the network is unavailable.
+- STARS: documented that `alpha` applies to each year, not to the whole series, so its false-positive rate grows with the series length. The calculation is unchanged.
 
 ### Fixed
 
@@ -30,6 +32,7 @@ These can change results compared with 0.1.0:
 
 - SNHT, the default test, used critical values that were too high, so real breaks were missed. It now uses the simulated values of Khaliq & Ouarda (2007), rescaled to rucola's standardisation (divisor `n`).
 - Worsley and Easterling–Peterson flagged homogeneous short series too often and long ones too rarely. Their critical values now account for the correlation between neighbouring split points and are close to the nominal `alpha` (any `alpha > 0` is still accepted). The reported `critical_value` changes.
+- `PettittTest` computed an incorrect U statistic, which often misplaced the break (usually too late) and could both miss real breaks and report spurious ones. Results of runs that use this test will change (#35).
 - `winsorize_outliers` no longer erases precipitation at dry stations: for stations without negative values, zeros are by default excluded from the quartiles, which departs from Eq. 1 of González-Rouco et al. (2001) (`wet_threshold=float("-inf")` reproduces the paper's sample); also unlike the bare equation, a station with an IQR of 0 is left untrimmed with a warning, and thresholds are per station and `parameter`.
 - NaN is treated as missing by `Rucola` and the preprocessing functions; before, it made a station `UNTESTABLE` or an annual value NaN.
 - Annual coverage uses the real year length, so a leap year needs more days than before at the same `min_coverage`. A year without any valid value is null even with `min_coverage=0`.
@@ -45,6 +48,9 @@ Input that is now rejected with a clear error: infinite values; missing dates; f
 Also:
 
 - The `from_*` constructors report missing columns (e.g. `station_id`) instead of failing with a Polars error.
+- The `duckdb` extra now installs `pyarrow`, so `Rucola.from_duckdb` works after `pip install rucola[duckdb]`. If `pyarrow` is missing, the `ImportError` says how to install it.
+- Failing tests now fail the Tests workflow, which also runs the slow tests on every matrix entry.
+- A release is published to PyPI only after the tests pass.
 - Documentation: the algorithm guide gave the correction formulas inverted. Earlier values are multiplied by the ratio factor, or have the difference offset added. The guide also now divides the candidate by its own mean in the ratio Q-series and counts six tests.
 - Documentation: `StepIn` step numbers (step 6 is `61`/`62`, steps 3 and 6 match nothing), the inclusive `NSignificantAbove` / `NeighborCountAbove` thresholds, the optional `parameter` column, `RunConfig.progress` / `on_step`, the project layout and the changelog links.
 - Documentation: what `Rucola.run()` does before step 1 (it neither winsorizes nor aggregates), which stations serve as references at each step, and the documentation site description.

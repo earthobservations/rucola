@@ -2,7 +2,7 @@
 # requires-python = ">=3.12"
 # dependencies = [
 #   "altair>=6.2.1,<7.0.0",
-#   "duckdb>=1.5.3,<2.0.0",
+#   "duckdb>=2.0.0,<3.0.0",
 #   "marimo>=0.23.9,<1",
 #   "polars>=1.41.2,<2.0.0",
 #   "rucola",

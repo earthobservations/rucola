@@ -32,6 +32,8 @@ flags:
     paths:
       - src/
     carryforward: true
+  # uploaded by the integration workflow (weekly, on demand and on some pull requests);
+  # commits without an upload reuse the last report
   integration:
     paths:
       - src/

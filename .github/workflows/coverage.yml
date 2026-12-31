@@ -78,25 +78,3 @@ jobs:
           files: ./junit-unit.xml
           flags: unit
           report_type: test_results
-
-      - name: Run integration tests with coverage
-        run: uv run poe coverage-integration
-
-      - name: Upload integration coverage to Codecov
-        if: ${{ !cancelled() }}
-        uses: codecov/codecov-action@v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: ./coverage-integration.xml
-          env_vars: OS,PYTHON
-          flags: integration
-          fail_ci_if_error: false
-
-      - name: Upload integration test results to Codecov
-        if: ${{ !cancelled() }}
-        uses: codecov/codecov-action@v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: ./junit-integration.xml
-          flags: integration
-          report_type: test_results
