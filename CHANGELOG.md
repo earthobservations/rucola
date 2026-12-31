@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Detection results will differ from 0.1.0**, including break years, group classifications and corrections.
 
+### Added
+
+- Public `rucola.preprocessing` module; its functions are also importable from `rucola`.
+- `compute_monthly_totals` and `compute_monthly_means`.
+- `compute_annual_totals` / `compute_annual_means` accept monthly and annual input (`resolution`; by default integer years are annual, series of four or more records are judged by their spacing, and short series only by unambiguous dates, otherwise they are treated as daily with a warning) and a per-month completeness rule (`min_month_coverage`); `compute_annual_totals` can scale incomplete years (`rescale`, off by default). `parameter` is now optional.
+- `winsorize_outliers(wet_threshold=...)`.
+- Documentation: a daily-data-to-homogenized-series example.
+
 ### Changed
 
 - The `duckdb` extra now requires DuckDB 2 (`>=2.0.0,<3.0.0`) and PyArrow 26 or newer; DuckDB 1.x is no longer supported by the extra. Database files written by DuckDB 1.x still load, but DuckDB 1.x cannot read files newly created by DuckDB 2 with its default storage version.
@@ -19,16 +27,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+These can change results compared with 0.1.0:
+
+- SNHT, the default test, used critical values that were too high, so real breaks were missed. It now uses the simulated values of Khaliq & Ouarda (2007), rescaled to rucola's standardisation (divisor `n`).
+- Worsley and Easterling–Peterson flagged homogeneous short series too often and long ones too rarely. Their critical values now account for the correlation between neighbouring split points and are close to the nominal `alpha` (any `alpha > 0` is still accepted). The reported `critical_value` changes.
+- `PettittTest` computed an incorrect U statistic, which often misplaced the break (usually too late) and could both miss real breaks and report spurious ones. Results of runs that use this test will change (#35).
+- `winsorize_outliers` no longer erases precipitation at dry stations: for stations without negative values, zeros are by default excluded from the quartiles, which departs from Eq. 1 of González-Rouco et al. (2001) (`wet_threshold=float("-inf")` reproduces the paper's sample); also unlike the bare equation, a station with an IQR of 0 is left untrimmed with a warning, and thresholds are per station and `parameter`.
+- NaN is treated as missing by `Rucola` and the preprocessing functions; before, it made a station `UNTESTABLE` or an annual value NaN.
+- Annual coverage uses the real year length, so a leap year needs more days than before at the same `min_coverage`. A year without any valid value is null even with `min_coverage=0`.
+- Integer `date` columns are read as years instead of days since 1970.
+- Unsorted values are sorted by station and date on load instead of raising.
+
+Input that is now rejected with a clear error: infinite values; missing dates; float date columns; integer dates outside 1500–2200; in the aggregation functions, sub-daily data or two records on one day and `min_coverage` outside [0, 1]; in the annual aggregation functions, unsupported spacings such as weekly (the monthly functions aggregate them as daily data and warn if every month of a station is null); `run()` on empty values.
+
+Also:
+
+- The `from_*` constructors report missing columns (e.g. `station_id`) instead of failing with a Polars error.
 - The `duckdb` extra now installs `pyarrow`, so `Rucola.from_duckdb` works after `pip install rucola[duckdb]`. If `pyarrow` is missing, the `ImportError` says how to install it.
 - Failing tests now fail the Tests workflow, which also runs the slow tests on every matrix entry.
 - A release is published to PyPI only after the tests pass.
-- `PettittTest` computed an incorrect U statistic, which often misplaced the break (usually too late) and could both miss real breaks and report spurious ones. Results of runs that use this test will change (#35).
 - Documentation: the algorithm guide gave the correction formulas inverted. Earlier values are multiplied by the ratio factor, or have the difference offset added. The guide also now divides the candidate by its own mean in the ratio Q-series and counts six tests.
 - Documentation: `StepIn` step numbers (step 6 is `61`/`62`, steps 3 and 6 match nothing), the inclusive `NSignificantAbove` / `NeighborCountAbove` thresholds, the optional `parameter` column, `RunConfig.progress` / `on_step`, the project layout and the changelog links.
 - Documentation: what `Rucola.run()` does before step 1 (it neither winsorizes nor aggregates), which stations serve as references at each step, and the documentation site description.
 - Documentation: manual `overrides` are still limited by `max_corrections_per_station`, and the `MagnitudeAbove` / `SignalAbove` thresholds are strict.
-- SNHT, the default test, used critical values that were too high, so real breaks were missed. It now uses the simulated values of Khaliq & Ouarda (2007), rescaled to rucola's standardisation (divisor `n`).
-- Worsley and Easterling–Peterson flagged homogeneous short series too often and long ones too rarely. Their critical values now account for the correlation between neighbouring split points and are close to the nominal `alpha` (any `alpha > 0` is still accepted). The reported `critical_value` changes.
 
 ## [0.1.0] - 2026-06-17
 

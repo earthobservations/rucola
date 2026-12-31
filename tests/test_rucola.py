@@ -41,9 +41,9 @@ def test_station_coverage_check(values_df: pl.DataFrame, stations_df: pl.DataFra
         rucola.Rucola(extra, stations_df)
 
 
-def test_unsorted_dates_raises(stations_df: pl.DataFrame) -> None:
-    """Values not sorted ascending by date raises ValueError."""
-    bad = pl.DataFrame(
+def test_unsorted_dates_are_sorted(stations_df: pl.DataFrame) -> None:
+    """Values not sorted by date are sorted on load."""
+    unsorted = pl.DataFrame(
         {
             "station_id": ["S1", "S1"],
             "date": [date(2001, 1, 1), date(2000, 1, 1)],
@@ -51,8 +51,9 @@ def test_unsorted_dates_raises(stations_df: pl.DataFrame) -> None:
             "parameter": ["p", "p"],
         }
     )
-    with pytest.raises(ValueError, match="sorted"):
-        rucola.Rucola(bad, stations_df.filter(pl.col("station_id") == "S1"))
+    r = rucola.Rucola(unsorted, stations_df.filter(pl.col("station_id") == "S1"))
+    assert r.values["date"].to_list() == [date(2000, 1, 1), date(2001, 1, 1)]
+    assert unsorted["date"][0] == date(2001, 1, 1)
 
 
 def test_sub_annual_resolution_raises(stations_df: pl.DataFrame) -> None:

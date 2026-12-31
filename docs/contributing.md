@@ -53,8 +53,9 @@ src/rucola/
 ├── _algorithms.py       # haversine, Q-series, neighbor selection, correction
 ├── _homogeneity.py      # SNHT, Buishand, Pettitt, Worsley, Easterling-Peterson, STARS
 ├── _normalization.py    # NormalizationConfig, Normalizer
-├── _preprocessing.py    # winsorize_outliers, compute_annual_totals/means
-└── _results.py          # DetectionResult, HomogenizationResult, serialization
+├── _preprocessing.py    # input cleaning, winsorize_outliers, monthly/annual aggregation
+├── _results.py          # DetectionResult, HomogenizationResult, serialization
+└── preprocessing.py     # public preprocessing API
 ```
 
 ## Pull requests
