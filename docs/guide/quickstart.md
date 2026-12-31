@@ -105,6 +105,21 @@ detection = r.run(RunConfig(mode="difference"))
 
 `run()` returns a `DetectionResult` containing raw breakpoint data for every station across all six steps.
 
+## Choosing reference stations
+
+```python
+detection = r.run(
+    RunConfig(
+        station_ids=["S1"],  # report only these; all stations still serve as references
+        correlation_method="first_difference",  # default "raw"
+        min_overlap_years=15,  # default 10
+        min_neighbors=3,  # default 1
+    )
+)
+```
+
+A station that cannot be tested, for example for lack of neighbors, is labelled `UNTESTABLE`; see the [algorithm guide](algorithm.md#stations-that-cannot-be-tested).
+
 ## Progress reporting
 
 Set `progress=True` for a progress bar (requires `pip install rucola[tqdm]`; without it, a warning is issued and the run continues). For your own reporting, pass `on_step`, a callable receiving a step number and a description:

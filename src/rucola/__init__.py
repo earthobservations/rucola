@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Self
+from numbers import Integral
+from typing import TYPE_CHECKING, Any, Self, get_args
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -14,6 +15,7 @@ import polars as pl
 from rucola._algorithms import (
     _VALID_GROUPS,
     CorrectionMode,
+    CorrelationMethod,
     GroupLabel,
     NeighborInfo,
     apply_correction,
@@ -66,6 +68,8 @@ from rucola.preprocessing import (  # noqa: F401
 )
 
 _STATION_ID_SAMPLE_SIZE = 5
+_MIN_OVERLAP_YEARS = 3  # two points always correlate with r = ±1
+_MIN_TEST_VALUES = 4  # the tests report no break for shorter series
 _LAT_MIN, _LAT_MAX = -90.0, 90.0
 _LON_MIN, _LON_MAX = -180.0, 180.0
 
@@ -129,10 +133,24 @@ class RunConfig:
         Maximum number of reference stations (default: 10).
     min_correlation :
         Minimum Pearson correlation to include a neighbor (default: 0.5).
+    correlation_method :
+        What is correlated to select and weight neighbors. ``"raw"`` (default)
+        uses the annual values, ``"first_difference"`` their year-to-year
+        changes (Peterson & Easterling 1994), in which a break affects only one
+        value. Differences are only taken between consecutive calendar years.
+    min_overlap_years :
+        Minimum number of years two stations need in common for a correlation
+        (default: 10, at least 3). With ``"first_difference"`` it counts the
+        common differences.
+    min_neighbors :
+        Minimum number of neighbors needed to test a station (default: 1). At
+        most ``max_neighbors``.
     max_distance_km :
         Search radius for neighbors in km. ``None`` disables the filter.
     station_ids :
-        Restrict the run to this subset of station IDs.
+        Report only these stations. All stations are still processed and remain
+        available as references, so a station's result is the same as in a run
+        over all of them. Unknown IDs raise a ``ValueError``.
     progress :
         Show a ``tqdm`` progress bar (default: ``False``). Requires
         ``pip install rucola[tqdm]``; without it a warning is issued and the
@@ -155,6 +173,10 @@ class RunConfig:
     station_ids: list[str] | None = None
     progress: bool = False
     on_step: Callable[[int, str], None] | None = None
+    # Newer fields go last, so that positional arguments keep their meaning
+    correlation_method: CorrelationMethod = "raw"
+    min_overlap_years: int = 10
+    min_neighbors: int = 1
 
 
 # ---------------------------------------------------------------------------
@@ -329,7 +351,7 @@ class Rucola:
           Step 3 – Test corrected I2 series.  corr(I2) vs (H2 + corr(I2)).
                    → groups HC3 (corrected, now homogeneous), IC3 (still inhomogeneous).
 
-          Step 4 – Only homogeneous references.  (H2 + corr(I2)) vs (H2 + HC3).
+          Step 4 – Only homogeneous references.  ALL vs (H2 + HC3).
                    → groups H4, HC4, I4, IC4.
                    Corrections applied to I4.
 
@@ -340,6 +362,11 @@ class Rucola:
                    Two-pass: first correct the later break on the post-first-break
                    sub-series, then correct the earlier break on the full series.
                    → groups HCC6 or ICC6.
+
+        A station that cannot be tested at a step (fewer than ``min_neighbors``
+        neighbors in the pool, or a Q-series too short for the tests) does not
+        join that step's homogeneous references. It is labelled UNTESTABLE
+        unless a later step tests it; at step 6 it stays ICC6.
 
         Parameters
         ----------
@@ -354,6 +381,8 @@ class Rucola:
 
         """
         cfg = config or RunConfig()
+        self._check_neighbor_options(cfg)
+        self._check_station_ids(cfg.station_ids)
 
         _pbar: Any = None
         if cfg.progress:
@@ -399,9 +428,6 @@ class Rucola:
         years = annual_wide_base["year"]
 
         candidate_ids = [sid for sid in self.stations["station_id"].to_list() if sid in annual_wide_base.columns]
-        if cfg.station_ids is not None:
-            allowed = set(cfg.station_ids)
-            candidate_ids = [s for s in candidate_ids if s in allowed]
 
         # ── Pre-filter: series length and gap checks ──────────────────────
         def _max_gap(sid: str) -> int:
@@ -444,6 +470,27 @@ class Rucola:
 
         _dist_cache = build_distance_cache(self.stations) if cfg.max_distance_km is not None else None
 
+        def correlations(wide: pl.DataFrame) -> dict[str, dict[str, float]]:
+            return build_correlation_cache(wide, cfg.min_overlap_years, cfg.correlation_method)
+
+        def neighbors_for(
+            cid: str, wide: pl.DataFrame, ref_ids: set[str], corr_cache: dict[str, dict[str, float]]
+        ) -> list[NeighborInfo]:
+            return select_neighbors(
+                cid,
+                self.stations,
+                wide,
+                max_neighbors=cfg.max_neighbors,
+                min_correlation=cfg.min_correlation,
+                max_distance_km=cfg.max_distance_km,
+                min_overlap_years=cfg.min_overlap_years,
+                allowed_ids=ref_ids,
+                dist_cache=_dist_cache,
+                corr_cache=corr_cache,
+                correlation_method=cfg.correlation_method,
+                min_neighbors=cfg.min_neighbors,
+            )
+
         def _advance(step: int, desc: str) -> None:
             if _pbar is not None:
                 _pbar.set_description(desc)
@@ -451,15 +498,17 @@ class Rucola:
             if cfg.on_step is not None:
                 cfg.on_step(step, desc)
 
+        n_tests = len(_tests)
+        # "any" / "strongest_signal" — at detection time both require at least one inhomogeneous test
+        n_required = {"unanimous": n_tests, "majority": n_tests // 2 + 1}.get(cfg.run_consensus, 1)
+
         def _meets_consensus(tr_list: list[TestResult]) -> bool:
-            sig = sum(1 for t, tr in zip(_tests, tr_list, strict=False) if t.is_inhomogeneous(tr))
-            n = len(_tests)
-            if cfg.run_consensus == "unanimous":
-                return sig == n
-            if cfg.run_consensus == "majority":
-                return sig > n // 2
-            # "any" / "strongest_signal" — at detection time both require at least one inhomogeneous test
-            return sig >= 1
+            return sum(1 for t, tr in zip(_tests, tr_list, strict=False) if t.is_inhomogeneous(tr)) >= n_required
+
+        def _can_test(q: pl.Series) -> bool:
+            """Whether enough tests could find a break in q to reach consensus."""
+            n = q.len() - q.null_count()
+            return sum(n >= max(_MIN_TEST_VALUES, 2 * t.min_years_from_end) for t in _tests) >= n_required
 
         def _resolve_break(tr_list: list[TestResult]) -> int | None:
             sig = [tr for t, tr in zip(_tests, tr_list, strict=False) if t.is_inhomogeneous(tr)]
@@ -472,28 +521,23 @@ class Rucola:
             ref_ids: set[str],
             step: int,
         ) -> dict[str, tuple[list[TestResult], list[NeighborInfo], pl.Series]]:
-            """Run all tests for each station; store results in state."""
+            """Run all tests for each station; store results in state.
+
+            Stations that cannot be tested are missing from the returned dict.
+            """
             wide = build_wide()
-            _corr_cache = build_correlation_cache(wide)
+            _corr_cache = correlations(wide)
             results: dict[str, tuple[list[TestResult], list[NeighborInfo], pl.Series]] = {}
             for cid in test_ids:
                 if cid not in wide.columns:
                     continue
-                nbrs = select_neighbors(
-                    cid,
-                    self.stations,
-                    wide,
-                    max_neighbors=cfg.max_neighbors,
-                    min_correlation=cfg.min_correlation,
-                    max_distance_km=cfg.max_distance_km,
-                    allowed_ids=ref_ids,
-                    dist_cache=_dist_cache,
-                    corr_cache=_corr_cache,
-                )
+                nbrs = neighbors_for(cid, wide, ref_ids, _corr_cache)
                 if not nbrs:
                     continue
                 ref = build_reference_series(wide, nbrs, cfg.mode)
                 q = compute_q_series(wide[cid], ref, cfg.mode)
+                if not _can_test(q):
+                    continue
                 tr_list = [t.detect(q, years) for t in _tests]
                 states[cid].neighbors_by_step[step] = nbrs
                 results[cid] = (tr_list, nbrs, q)
@@ -528,19 +572,33 @@ class Rucola:
                     was_applied=is_inh,
                 )
 
+        # A station that could not be tested at a step is UNTESTABLE, not
+        # homogeneous, so it does not join that step's homogeneous references.
+        # A later step that can test it replaces the label.
+
+        def classify(
+            test_ids: list[str],
+            results: dict[str, tuple[list[TestResult], list[NeighborInfo], pl.Series]],
+            labels: tuple[GroupLabel, GroupLabel],
+        ) -> tuple[set[str], set[str]]:
+            """Label the stations and return the homogeneous and inhomogeneous ones."""
+            homogeneous: set[str] = set()
+            inhomogeneous: set[str] = set()
+            for sid in test_ids:
+                if sid not in results:
+                    states[sid].group = "UNTESTABLE"
+                elif _meets_consensus(results[sid][0]):
+                    inhomogeneous.add(sid)
+                    states[sid].group = labels[1]
+                else:
+                    homogeneous.add(sid)
+                    states[sid].group = labels[0]
+            return homogeneous, inhomogeneous
+
         # ── Step 1 ────────────────────────────────────────────────────────
         all_ids = set(candidate_ids)
         r1 = run_tests_for(candidate_ids, all_ids, step=1)
-
-        h1: set[str] = set()
-        i1: set[str] = set()
-        for sid in candidate_ids:
-            if sid in r1 and _meets_consensus(r1[sid][0]):
-                i1.add(sid)
-                states[sid].group = "I1"
-            else:
-                h1.add(sid)
-                states[sid].group = "H1"
+        h1, i1 = classify(candidate_ids, r1, ("H1", "I1"))
 
         correct_stations(r1, i1, step=1)
         _advance(2, f"step 2/6 — {len(candidate_ids)} stations vs corrected pool")
@@ -548,16 +606,7 @@ class Rucola:
         # ── Step 2 ────────────────────────────────────────────────────────
         ref2 = h1 | i1  # i1 now corrected in states
         r2 = run_tests_for(candidate_ids, ref2, step=2)
-
-        h2: set[str] = set()
-        i2: set[str] = set()
-        for sid in candidate_ids:
-            if sid in r2 and _meets_consensus(r2[sid][0]):
-                i2.add(sid)
-                states[sid].group = "I2"
-            else:
-                h2.add(sid)
-                states[sid].group = "H2"
+        h2, i2 = classify(candidate_ids, r2, ("H2", "I2"))
 
         correct_stations(r2, i2, step=2)
         _advance(3, f"step 3/6 — {len(i2)} corrected stations re-tested")
@@ -566,43 +615,17 @@ class Rucola:
         corrected_i2 = i2
         ref3 = h2 | corrected_i2
         r3 = run_tests_for(list(corrected_i2), ref3, step=3)
-
-        hc3: set[str] = set()
-        ic3: set[str] = set()
-        for sid in corrected_i2:
-            if sid in r3 and _meets_consensus(r3[sid][0]):
-                ic3.add(sid)
-                states[sid].group = "IC3"
-            else:
-                hc3.add(sid)
-                states[sid].group = "HC3"
+        hc3, _ic3 = classify(list(corrected_i2), r3, ("HC3", "IC3"))
 
         # No corrections in step 3 (classification only, corrections already done in step 2)
-        _advance(4, f"step 4/6 — {len(h2) + len(corrected_i2)} stations vs homogeneous references")
+        _advance(4, f"step 4/6 — {len(candidate_ids)} stations vs homogeneous references")
 
         # ── Step 4 ────────────────────────────────────────────────────────
-        test4 = list(h2 | corrected_i2)
+        # Every station: also those that could not be tested at step 2.
         ref4 = h2 | hc3
-        r4 = run_tests_for(test4, ref4, step=4)
-
-        h4: set[str] = set()
-        i4: set[str] = set()
-        hc4: set[str] = set()
-        ic4: set[str] = set()
-        for sid in h2:
-            if sid in r4 and _meets_consensus(r4[sid][0]):
-                i4.add(sid)
-                states[sid].group = "I4"
-            else:
-                h4.add(sid)
-                states[sid].group = "H4"
-        for sid in corrected_i2:
-            if sid in r4 and _meets_consensus(r4[sid][0]):
-                ic4.add(sid)
-                states[sid].group = "IC4"
-            else:
-                hc4.add(sid)
-                states[sid].group = "HC4"
+        r4 = run_tests_for(candidate_ids, ref4, step=4)
+        h4, i4 = classify([s for s in candidate_ids if s not in corrected_i2], r4, ("H4", "I4"))
+        hc4, ic4 = classify(list(corrected_i2), r4, ("HC4", "IC4"))
 
         correct_stations(r4, i4, step=4)
         _advance(5, f"step 5/6 — {len(i4)} remaining inhomogeneous stations")
@@ -610,16 +633,7 @@ class Rucola:
         # ── Step 5 ────────────────────────────────────────────────────────
         ref5 = h4 | hc4
         r5 = run_tests_for(list(i4), ref5, step=5)
-
-        hc5: set[str] = set()
-        ic5: set[str] = set()
-        for sid in i4:
-            if sid in r5 and _meets_consensus(r5[sid][0]):
-                ic5.add(sid)
-                states[sid].group = "IC5"
-            else:
-                hc5.add(sid)
-                states[sid].group = "HC5"
+        hc5, ic5 = classify(list(i4), r5, ("HC5", "IC5"))
 
         # Only i4 stations meeting consensus get a correction; IC5 (failed consensus) do not.
         correct_stations(r5, i4, step=5)
@@ -629,7 +643,7 @@ class Rucola:
         # For IC4 and IC5: two-break correction.
         # Pass 6a: omit data before first known break, test post-break sub-series.
         # Pass 6b: with the second break corrected, test full series for first break.
-        _corr_cache_6b = build_correlation_cache(build_wide())
+        _corr_cache_6b = correlations(build_wide())
 
         double_break_ids = ic4 | ic5
         ref6 = h4 | hc4 | hc5
@@ -653,20 +667,10 @@ class Rucola:
                 {"year": years_list[start_idx:]}
                 | {sid: states[sid].annual_current[start_idx:].to_list() for sid in candidate_ids if sid in _wide_cols},
             )
-            nbrs6a = select_neighbors(
-                cid,
-                self.stations,
-                partial_wide,
-                max_neighbors=cfg.max_neighbors,
-                min_correlation=cfg.min_correlation,
-                max_distance_km=cfg.max_distance_km,
-                allowed_ids=ref6,
-                dist_cache=_dist_cache,
-                corr_cache=build_correlation_cache(partial_wide),
-            )
-            if nbrs6a:
-                ref_6a = build_reference_series(partial_wide, nbrs6a, cfg.mode)
-                q_6a = compute_q_series(partial_wide[cid], ref_6a, cfg.mode)
+            nbrs6a = neighbors_for(cid, partial_wide, ref6, correlations(partial_wide))
+            ref_6a = build_reference_series(partial_wide, nbrs6a, cfg.mode)
+            q_6a = compute_q_series(partial_wide[cid], ref_6a, cfg.mode)
+            if nbrs6a and _can_test(q_6a):
                 tr_6a = [t.detect(q_6a, years[start_idx:]) for t in _tests]
                 states[cid].neighbors_by_step[61] = nbrs6a
                 inh_6a = _meets_consensus(tr_6a)
@@ -694,23 +698,13 @@ class Rucola:
 
             # --- 6b: test full series to correct the first break ---
             wide6b = build_wide()
-            nbrs6b = select_neighbors(
-                cid,
-                self.stations,
-                wide6b,
-                max_neighbors=cfg.max_neighbors,
-                min_correlation=cfg.min_correlation,
-                max_distance_km=cfg.max_distance_km,
-                allowed_ids=ref6,
-                dist_cache=_dist_cache,
-                corr_cache=_corr_cache_6b,
-            )
-            if not nbrs6b:
+            nbrs6b = neighbors_for(cid, wide6b, ref6, _corr_cache_6b)
+            ref_6b = build_reference_series(wide6b, nbrs6b, cfg.mode)
+            q_6b = compute_q_series(wide6b[cid], ref_6b, cfg.mode)
+            if not nbrs6b or not _can_test(q_6b):
                 states[cid].group = "ICC6"
                 continue
 
-            ref_6b = build_reference_series(wide6b, nbrs6b, cfg.mode)
-            q_6b = compute_q_series(wide6b[cid], ref_6b, cfg.mode)
             tr_6b = [t.detect(q_6b, years) for t in _tests]
             states[cid].neighbors_by_step[62] = nbrs6b
             inh_6b = _meets_consensus(tr_6b)
@@ -764,14 +758,6 @@ class Rucola:
             _pbar.close()
 
         # ── Build DetectionResult ─────────────────────────────────────────
-        # Stations that never found a neighbor at any step → UNTESTABLE.
-        # Use neighbors_by_step (set for all tested stations) rather than
-        # detections_by_step (only set for stations that were inhomogeneous),
-        # so that stations tested and found homogeneous keep their H* group.
-        for sid in candidate_ids:
-            if not states[sid].neighbors_by_step:
-                states[sid].group = "UNTESTABLE"
-
         station_detections: dict[str, StationDetection] = {
             sid: StationDetection(
                 station_id=sid,
@@ -796,6 +782,10 @@ class Rucola:
                 annual_corrected=annual,
                 years=years,
             )
+
+        if cfg.station_ids is not None:
+            wanted = set(cfg.station_ids)
+            station_detections = {sid: d for sid, d in station_detections.items() if sid in wanted}
 
         return DetectionResult(
             station_detections=station_detections,
@@ -831,6 +821,33 @@ class Rucola:
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _check_neighbor_options(cfg: RunConfig) -> None:
+        """Raise on invalid options for choosing reference stations."""
+        if cfg.correlation_method not in get_args(CorrelationMethod):
+            msg = f"correlation_method must be one of {get_args(CorrelationMethod)}, got {cfg.correlation_method!r}."
+            raise ValueError(msg)
+        if not isinstance(cfg.min_overlap_years, Integral) or cfg.min_overlap_years < _MIN_OVERLAP_YEARS:
+            msg = f"min_overlap_years must be an integer >= {_MIN_OVERLAP_YEARS}, got {cfg.min_overlap_years!r}."
+            raise ValueError(msg)
+        if not isinstance(cfg.min_neighbors, Integral) or not 1 <= cfg.min_neighbors <= cfg.max_neighbors:
+            msg = (
+                f"min_neighbors must be an integer from 1 to max_neighbors={cfg.max_neighbors}, "
+                f"got {cfg.min_neighbors!r}."
+            )
+            raise ValueError(msg)
+
+    def _check_station_ids(self, station_ids: list[str] | None) -> None:
+        """Raise if `station_ids` names a station that is not in the data."""
+        if station_ids is None:
+            return
+        known = set(self.stations["station_id"].to_list())
+        unknown = sorted({str(s) for s in station_ids if s not in known})
+        if unknown:
+            suffix = " ..." if len(unknown) > _STATION_ID_SAMPLE_SIZE else ""
+            msg = f"Unknown station_id(s) in station_ids: {unknown[:_STATION_ID_SAMPLE_SIZE]}{suffix}"
+            raise ValueError(msg)
 
     @staticmethod
     def _check_duplicate_dates(values: pl.DataFrame) -> None:

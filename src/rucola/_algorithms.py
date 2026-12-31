@@ -23,12 +23,14 @@ GroupLabel = Literal[
     "IC5",
     "HCC6",
     "ICC6",
-    "UNTESTABLE",  # no neighbors found at any step
+    "UNTESTABLE",  # the last test the procedure needed could not be run
     "INSUFFICIENT_DATA",  # series too short or gap too large
 ]
 _VALID_GROUPS: frozenset[str] = frozenset(get_args(GroupLabel))
 
 CorrectionMode = Literal["ratio", "difference"]
+
+CorrelationMethod = Literal["raw", "first_difference"]
 
 
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -66,20 +68,38 @@ def build_distance_cache(stations: pl.DataFrame) -> dict[str, dict[str, float]]:
     return cache
 
 
+def _first_differences(annual_wide: pl.DataFrame) -> pl.DataFrame:
+    """Return the year-to-year differences of every station column.
+
+    A difference is only taken between consecutive calendar years: it is null if
+    either year has no value, or if the previous year has no row at all.
+    ``annual_wide`` must be sorted by ``year``.
+    """
+    consecutive = pl.col("year").diff() == 1
+    return annual_wide.select(
+        "year",
+        *(pl.when(consecutive).then(pl.col(c).diff()).alias(c) for c in annual_wide.columns if c != "year"),
+    )
+
+
 def build_correlation_cache(
     annual_wide: pl.DataFrame,
     min_overlap_years: int = 10,
+    method: CorrelationMethod = "raw",
 ) -> dict[str, dict[str, float]]:
     """Precompute all valid pairwise Pearson correlations from the wide annual DataFrame.
 
     Only pairs with at least ``min_overlap_years`` jointly non-null observations
-    are included. Uses ``numpy`` for the overlap count matrix multiply.
-    Call once per step (the corrected series changes each step).
+    are included. With ``method="first_difference"`` the year-to-year differences
+    are correlated instead of the values, and the overlap is counted in
+    differences. Call once per step (the corrected series changes each step).
     """
     station_cols = [c for c in annual_wide.columns if c != "year"]
     if not station_cols:
         return {}
 
+    if method == "first_difference":
+        annual_wide = _first_differences(annual_wide)
     sub = annual_wide.select(station_cols)
     cache: dict[str, dict[str, float]] = {}
 
@@ -117,13 +137,20 @@ def select_neighbors(  # noqa: C901, PLR0912, PLR0913
     *,
     dist_cache: dict[str, dict[str, float]] | None = None,
     corr_cache: dict[str, dict[str, float]] | None = None,
+    correlation_method: CorrelationMethod = "raw",
+    min_neighbors: int = 1,
 ) -> list[NeighborInfo]:
     """Select reference neighbors for a candidate station.
 
     Computes Pearson correlation on overlapping non-null years and filters to
     min_correlation. Weights = r² (square of correlation). If max_distance_km is
     given, stations beyond that radius are excluded first. allowed_ids restricts
-    the reference pool (used in steps 2–6 of the procedure).
+    the reference pool (used in steps 2–6 of the procedure). If fewer than
+    min_neighbors stations qualify, none are returned.
+
+    ``correlation_method`` selects what is correlated, see
+    ``build_correlation_cache``. A ``corr_cache`` must have been built with the
+    same method and ``min_overlap_years``.
 
     Pass ``dist_cache`` and ``corr_cache`` (from ``build_distance_cache`` /
     ``build_correlation_cache``) for a large speedup on repeated calls.
@@ -155,11 +182,14 @@ def select_neighbors(  # noqa: C901, PLR0912, PLR0913
             neighbors.append(NeighborInfo(sid, dist, corr, weight=corr**2))
     else:
         # Slow path: original per-pair computation (fallback / no-cache case)
-        cand = stations.filter(pl.col("station_id") == candidate_id).row(0, named=True)
-        for row in stations.filter(pl.col("station_id") != candidate_id).iter_rows(named=True):
-            sid = row["station_id"]
-            if sid not in annual_wide.columns:
+        rows = {r["station_id"]: r for r in stations.iter_rows(named=True)}
+        cand = rows[candidate_id]
+        series = _first_differences(annual_wide) if correlation_method == "first_difference" else annual_wide
+        # Column order, as in the fast path, so that ties are broken alike
+        for sid in annual_wide.columns:
+            if sid in {"year", candidate_id} or sid not in rows:
                 continue
+            row = rows[sid]
             if allowed_ids is not None and sid not in allowed_ids:
                 continue
             dist = (
@@ -169,7 +199,7 @@ def select_neighbors(  # noqa: C901, PLR0912, PLR0913
             )
             if max_distance_km is not None and dist is not None and dist > max_distance_km:
                 continue
-            overlap = annual_wide.select("year", candidate_id, sid).drop_nulls()
+            overlap = series.select("year", candidate_id, sid).drop_nulls()
             if len(overlap) < min_overlap_years:
                 continue
             corr = overlap.select(pl.corr(candidate_id, sid)).item()
@@ -177,8 +207,93 @@ def select_neighbors(  # noqa: C901, PLR0912, PLR0913
                 continue
             neighbors.append(NeighborInfo(sid, dist, corr, weight=corr**2))
 
+    if len(neighbors) < min_neighbors:
+        return []
     neighbors.sort(key=lambda n: n.correlation, reverse=True)
     return neighbors[:max_neighbors]
+
+
+def _solve(matrix: list[list[float]], rhs: list[float]) -> list[float] | None:
+    """Solve a small dense linear system; None if it is singular."""
+    n = len(rhs)
+    rows = [[*row, value] for row, value in zip(matrix, rhs, strict=True)]
+    for col in range(n):
+        pivot = max(range(col, n), key=lambda i: abs(rows[i][col]))
+        if abs(rows[pivot][col]) < _NEAR_ZERO:
+            return None
+        rows[col], rows[pivot] = rows[pivot], rows[col]
+        for i in range(n):
+            if i != col:
+                factor = rows[i][col] / rows[col][col]
+                rows[i] = [a - factor * b for a, b in zip(rows[i], rows[col], strict=True)]
+    return [rows[i][n] / rows[i][i] for i in range(n)]
+
+
+def _linked_groups(columns: list[list[float | None]]) -> list[list[int]]:
+    """Group the columns that are connected through years with values in common."""
+    present = [{t for t, v in enumerate(col) if v is not None} for col in columns]
+    groups: list[list[int]] = []
+    for j in range(len(columns)):
+        linked = [g for g in groups if any(present[j] & present[k] for k in g)]
+        groups = [g for g in groups if g not in linked]
+        groups.append([k for g in linked for k in g] + [j])
+    return groups
+
+
+def _align_to_common_period(
+    columns: list[list[float | None]],
+    weights: list[float],
+    mode: CorrectionMode,
+) -> list[list[float | None]]:
+    """Remove the effect of different record lengths from neighbor anomalies.
+
+    ``columns`` hold each neighbor relative to its own mean (difference or ratio).
+    A mean over 1950–1980 and one over 1990–2020 are not comparable, so each
+    column gets one further constant (an offset in difference mode, a factor in
+    ratio mode), chosen such that over its own years every neighbor agrees on
+    average with the weighted reference of all neighbors. This needs no period
+    common to all of them, only that their records overlap in a chain. Columns
+    covering the same years are returned unchanged.
+    """
+    masks = [[v is None for v in col] for col in columns]
+    if all(mask == masks[0] for mask in masks):
+        return columns
+
+    n = len(columns)
+    matrix = [[0.0] * n for _ in range(n)]
+    rhs = [0.0] * n
+    for row in zip(*columns, strict=True):
+        values = {j: v for j, v in enumerate(row) if v is not None}
+        if not values:
+            continue
+        total = sum(weights[j] for j in values)
+        mean = sum(weights[j] * v for j, v in values.items()) / total
+        for j, v in values.items():
+            # The linear equation for the constants, x_k being the unknowns:
+            #   difference: sum_t (v_jt - x_j) = sum_t G_t,  G_t = sum_k w_k (v_kt - x_k) / W_t
+            #   ratio:      sum_t x_j v_jt     = sum_t G_t,  G_t = sum_k w_k x_k v_kt / W_t
+            matrix[j][j] += 1.0 if mode == "difference" else v
+            for k, other in values.items():
+                matrix[j][k] -= weights[k] * (1.0 if mode == "difference" else other) / total
+            if mode == "difference":
+                rhs[j] += v - mean
+
+    # The equations fix the constants only relative to each other. In every linked
+    # group, one equation is redundant and is replaced by: the weighted average of
+    # the constants is neutral.
+    neutral = 0.0 if mode == "difference" else 1.0
+    for group in _linked_groups(columns):
+        first = group[0]
+        matrix[first] = [weights[k] if k in group else 0.0 for k in range(n)]
+        rhs[first] = neutral * sum(weights[k] for k in group)
+
+    constants = _solve(matrix, rhs)
+    if constants is None or (mode == "ratio" and min(constants) <= 0.0):
+        return columns
+    return [
+        [None if v is None else (v - x if mode == "difference" else v * x) for v in col]
+        for col, x in zip(columns, constants, strict=True)
+    ]
 
 
 def build_reference_series(
@@ -188,45 +303,55 @@ def build_reference_series(
 ) -> pl.Series:
     """Build the weighted reference series G_i.
 
-    ratio mode (precipitation, Eq. 3 González-Rouco 2001): each neighbor is
-    normalized by its long-term mean before weighting, producing a dimensionless
-    series. G_i = Σ_j( r_j² · Q_ij/Q̄_j ) / Σ_j( r_j² )
+    Each neighbor is first expressed relative to its own level, so that a
+    neighbor's climatology does not shift the reference when its record starts,
+    ends or has gaps. Where the neighbors cover different years, their levels are
+    adjusted to be comparable (see ``_align_to_common_period``).
 
-    difference mode (temperature): weighted mean of raw neighbor values.
-    G_i = Σ_j( r_j² · T_ij ) / Σ_j( r_j² )
+    ratio mode (precipitation, Eq. 3 González-Rouco 2001): neighbors are divided
+    by their level, producing a dimensionless series.
+    G_i = Σ_j( r_j² · Q_ij/Q̄_j ) / Σ_j( r_j² )
+
+    difference mode (temperature): the level is subtracted, and the weighted
+    mean level of all neighbors is added back.
+    G_i = L + Σ_j( r_j² · (T_ij - T̄_j) ) / Σ_j( r_j² ),  L = Σ_j( r_j² · T̄_j ) / Σ_j( r_j² )
+
+    If all neighbors cover the same years, this is the weighted mean of
+    Q_ij/Q̄_j (ratio) or of T_ij (difference).
     """
-    neighbor_means: dict[str, float] = {}
-    valid_station_ids: set[str] = set()
-
+    valid: list[tuple[NeighborInfo, list[float | None], float]] = []
     for n in neighbors:
-        vals = annual_wide[n.station_id].drop_nulls().cast(pl.Float64)
-        if len(vals) == 0:
+        series = annual_wide[n.station_id].cast(pl.Float64)
+        mean = series.mean()
+        # A weight of 0 (correlation 0) contributes nothing, so it must not count
+        if n.weight <= 0.0 or not isinstance(mean, float) or (mode == "ratio" and mean <= 0.0):
             continue
-        if mode == "ratio":
-            raw = vals.mean()
-            if isinstance(raw, float) and raw > 0.0:
-                neighbor_means[n.station_id] = raw
-                valid_station_ids.add(n.station_id)
-        else:
-            valid_station_ids.add(n.station_id)
+        valid.append((n, series.to_list(), mean))
 
-    valid_neighbors = [n for n in neighbors if n.station_id in valid_station_ids]
-    if not valid_neighbors:
+    if not valid:
         return pl.Series("reference", [None] * len(annual_wide), dtype=pl.Float64)
 
+    weights = [n.weight for n, _, _ in valid]
+    anomalies = [
+        [None if v is None else (v / mean if mode == "ratio" else v - mean) for v in values]
+        for _, values, mean in valid
+    ]
+    columns = _align_to_common_period(anomalies, weights, mode)
+    level = 0.0
+    if mode == "difference":
+        level = sum(w * mean for w, (_, _, mean) in zip(weights, valid, strict=True)) / sum(weights)
+
     ref: list[float | None] = []
-    for i in range(len(annual_wide)):
+    for row in zip(*columns, strict=True):
         total_w = 0.0
         total_v = 0.0
-        for n in valid_neighbors:
-            val = annual_wide[n.station_id][i]
-            if val is not None:
-                weight_val = val / neighbor_means[n.station_id] if mode == "ratio" else val
-                total_v += n.weight * weight_val
-                total_w += n.weight
-        ref.append(total_v / total_w if total_w > 0 else None)
+        for w, v in zip(weights, row, strict=True):
+            if v is not None:
+                total_v += w * v
+                total_w += w
+        ref.append(level + total_v / total_w if total_w > 0 else None)
 
-    return pl.Series("reference", ref)
+    return pl.Series("reference", ref, dtype=pl.Float64)
 
 
 def compute_q_series(

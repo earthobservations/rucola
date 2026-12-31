@@ -182,7 +182,7 @@ class HomogenizationResult:
             f"HomogenizationResult("
             f"parameter={self.parameter!r}, "
             f"{n} stations: {n_h} homogeneous, "
-            f"{n - n_h} corrected/remaining, "
+            f"{n - n_h} not homogeneous, "
             f"{n_corr} total corrections)"
         )
 

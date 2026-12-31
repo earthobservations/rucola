@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `compute_monthly_totals` and `compute_monthly_means`.
 - `compute_annual_totals` / `compute_annual_means` accept monthly and annual input (`resolution`; by default integer years are annual, series of four or more records are judged by their spacing, and short series only by unambiguous dates, otherwise they are treated as daily with a warning) and a per-month completeness rule (`min_month_coverage`); `compute_annual_totals` can scale incomplete years (`rescale`, off by default). `parameter` is now optional.
 - `winsorize_outliers(wet_threshold=...)`.
+- `RunConfig(correlation_method="first_difference")` to select and weight reference stations by the correlation of year-to-year changes (default `"raw"`), `RunConfig.min_overlap_years` (default 10) and `RunConfig.min_neighbors` (default 1).
 - Documentation: a daily-data-to-homogenized-series example.
 
 ### Changed
@@ -29,6 +30,11 @@ These can change results compared with 0.1.0:
 - Annual coverage uses the real year length, so a leap year needs more days than before at the same `min_coverage`. A year without any valid value is null even with `min_coverage=0`.
 - Integer `date` columns are read as years instead of days since 1970.
 - Unsorted values are sorted by station and date on load instead of raising.
+
+- A neighbor's mean level no longer shifts the reference when its record starts, ends or has gaps. Neighbors are expressed relative to their own level, in difference mode too, and where they cover different years the levels are made comparable. This changes results whenever the reference stations of a candidate do not all cover the same years; in ratio mode also, because a mean over a station's own years carried a smaller bias of the same kind. With identical coverage this step gives the same results up to rounding. False breaks remain likely where groups of neighbors share only a few years, because their levels are then poorly determined: in simulations about half of such cases with 1 shared year and a quarter to a third with 3. Without a trend in the data this can be worse than before, in ratio mode and in difference mode for neighbors with similar mean levels (see the algorithm guide).
+- A station that cannot be tested at a step (too few neighbors, or a series too short to show a break) is no longer treated as homogeneous or used as a homogeneous reference. It is labelled `UNTESTABLE` unless a later step tests it, so fewer stations may be `H4`/`HC4`/`HC5`, and other stations' references can change. Previously `UNTESTABLE` meant no neighbors at any step. Every station is now tested at step 4, including those without neighbors at step 2.
+- `RunConfig.station_ids` limits only which stations are reported; the others remain available as references. Unknown IDs now raise a `ValueError`.
+- `HomogenizationResult`'s representation counts "not homogeneous" instead of "corrected/remaining" stations.
 
 Input that is now rejected with a clear error: infinite values; missing dates; float date columns; integer dates outside 1500–2200; in the aggregation functions, sub-daily data or two records on one day and `min_coverage` outside [0, 1]; in the annual aggregation functions, unsupported spacings such as weekly (the monthly functions aggregate them as daily data and warn if every month of a station is null); `run()` on empty values.
 
