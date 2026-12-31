@@ -28,6 +28,11 @@ poe test-slow         # tests that run the full 6-step procedure
 poe test-integration  # tests that call the DWD API (requires network)
 ```
 
+CI runs the fast and slow tests before a release is published, and on pull requests that change
+code, dependencies, the Tests workflow, or a file with tested code examples (`README.md`,
+`docs/guide/quickstart.md`). The integration tests run weekly in a separate workflow, which can also
+be started manually.
+
 ## Security and hygiene
 
 ```bash

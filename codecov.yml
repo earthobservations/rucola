@@ -32,6 +32,7 @@ flags:
     paths:
       - src/
     carryforward: true
+  # uploaded only by the scheduled integration workflow; other commits reuse the last report
   integration:
     paths:
       - src/
