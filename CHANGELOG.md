@@ -26,10 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Loading a saved result with an unknown format number raises a `ValueError`.
 - `NormalizationConfig.max_corrections_per_station` defaults to `None` (no cap) instead of 2, and applies to detected breaks only.
 - STARS: documented that `alpha` applies to each year, not to the whole series, so its false-positive rate grows with the series length. The calculation is unchanged.
+- The `duckdb` extra now requires DuckDB 2 (`>=2.0.0,<3.0.0`) and PyArrow 26 or newer; DuckDB 1.x is no longer supported by the extra. Database files written by DuckDB 1.x still load, but DuckDB 1.x cannot read files newly created by DuckDB 2 with its default storage version.
 - The documentation is built with [Zensical](https://zensical.org/) instead of MkDocs and Material for MkDocs. `zensical.toml` replaces `mkdocs.yml`, versions are still deployed with `mike` (Zensical's fork), and `poe docs-build` now fails on warnings such as broken links.
 - The `latest` documentation is the newest release; the documentation of the `main` branch is published as `dev`.
 
 ### Fixed
+
+- The `duckdb` extra now installs `pyarrow`, so `Rucola.from_duckdb` works after `pip install rucola[duckdb]`. If `pyarrow` is missing, the `ImportError` says how to install it.
 
 These can change results compared with 0.1.0:
 
