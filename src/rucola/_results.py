@@ -10,6 +10,9 @@ from typing import TYPE_CHECKING, Any
 import polars as pl
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from datetime import date
+
     from rucola._algorithms import CorrectionMode, GroupLabel, NeighborInfo
     from rucola._homogeneity import TestResult
     from rucola._normalization import NormalizationConfig
@@ -162,6 +165,9 @@ class HomogenizationResult:
     ``run_rucola_version`` is the version that ran the detection,
     ``rucola_version`` the one that normalized it. All four are ``None`` for
     results saved by 0.1.0.
+
+    ``mode`` is the correction mode, which :meth:`apply_to` needs; ``None`` for
+    results saved by earlier versions.
     """
 
     station_results: dict[str, StationResult]
@@ -170,6 +176,79 @@ class HomogenizationResult:
     normalization_config: dict | None = None
     rucola_version: str | None = None
     run_rucola_version: str | None = None
+    mode: CorrectionMode | None = None
+
+    def apply_to(
+        self,
+        values: pl.DataFrame,
+        *,
+        break_dates: Mapping[str, Mapping[int, date]] | None = None,
+        mode: CorrectionMode | None = None,
+    ) -> pl.DataFrame:
+        """Apply each station's corrections to daily, monthly or annual data.
+
+        Every value dated before a break gets the correction of that break:
+        multiplied by the factor (ratio mode) or increased by the offset
+        (difference mode). Several corrections of a station add up. By default a
+        break in year Y applies to everything before 1 January Y, as for the
+        annual series.
+
+        The factors are constant over the year: they cannot correct a shift that
+        differs between seasons, or changes in the daily distribution such as in
+        extremes. In difference mode the offset is in the unit of the annual
+        series, so it fits daily and monthly data only if the annual values are
+        means, not totals. Offsets are not clipped; use ratio mode for
+        quantities that cannot be negative.
+
+        Parameters
+        ----------
+        values :
+            Frame with ``station_id``, ``date`` and ``value`` columns, of one
+            parameter. ``date`` is read as by :class:`~rucola.Rucola`: a date,
+            datetime, ISO date string or integer year; missing dates are
+            rejected. NaN counts as missing; infinite values are rejected.
+        break_dates :
+            Exact break dates from station metadata, as
+            ``{station_id: {break_year: date}}``. The date is the first day
+            *after* the change: earlier values are corrected. It must lie in the
+            year before, of or after the break year, and the breaks of a station
+            must stay in order. Integer station_ids are read as strings.
+            Breaks without a date keep 1 January. A monthly
+            or annual value is corrected as a whole if its ``date`` is before the
+            break date.
+        mode :
+            ``"ratio"`` or ``"difference"``. Only needed for a result that does
+            not record its ``mode``, and must not contradict it. For such a
+            result, a mode that the annual series show to be wrong raises.
+
+        Returns
+        -------
+        pl.DataFrame
+            `values` with the same columns and row order, only ``value``
+            corrected: NaN becomes null, and integers become Float64. The input
+            should be the data behind the annual series; ``apply_to`` does not
+            winsorize or aggregate.
+
+        Warns
+        -----
+        UserWarning
+            If `values` holds stations that are not in the result. They are
+            returned unchanged. Also if the ``parameter`` of `values` differs
+            from the result's parameter label.
+
+        Raises
+        ------
+        TypeError
+            If `values` is a LazyFrame.
+        ValueError
+            If the mode is unknown, `break_dates` is invalid, `values` holds
+            several parameters, or a manual override has a factor that cannot be
+            applied (not finite, or negative in ratio mode).
+
+        """
+        from rucola._apply import apply_corrections  # noqa: PLC0415
+
+        return apply_corrections(self, values, break_dates, mode)
 
     @property
     def corrections(self) -> pl.DataFrame:
@@ -257,6 +336,7 @@ class HomogenizationResult:
             "normalization_config": self.normalization_config,
             "rucola_version": self.rucola_version,
             "run_rucola_version": self.run_rucola_version,
+            "mode": self.mode,
         }
 
     @classmethod
@@ -270,6 +350,7 @@ class HomogenizationResult:
             normalization_config=d.get("normalization_config"),
             rucola_version=d.get("rucola_version"),
             run_rucola_version=d.get("run_rucola_version"),
+            mode=d.get("mode"),
         )
 
     def to_json(self, path: str | Path) -> None:

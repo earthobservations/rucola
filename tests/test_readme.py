@@ -32,6 +32,8 @@ def _runnable_blocks(path: Path) -> list[str]:
     return [b for b in grab_code_blocks(path.read_text()) if not any(marker in b for marker in _SKIP_WHEN_CONTAINS)]
 
 
+_CORRECTIONS = _QUICKSTART.parent / "corrections.md"
+
 _readme_blocks = _runnable_blocks(_README)
 _quickstart_blocks = _runnable_blocks(_QUICKSTART)
 
@@ -72,3 +74,12 @@ def test_quickstart_daily_example_finds_the_break(doc_globs: dict[str, Any]) -> 
     (correction,) = doc_globs["homogenized"].corrections.to_dicts()
     assert (correction["station_id"], correction["break_year"]) == ("A", 2006)
     assert correction["factor"] == pytest.approx(1 / 0.75, abs=0.05)
+
+
+def test_corrections_guide_example(doc_globs: dict[str, Any]) -> None:
+    """The daily-data example of the corrections guide runs and corrects station A."""
+    (block,) = grab_code_blocks(_CORRECTIONS.read_text())
+    exec(compile(block, "<corrections>", "exec"), doc_globs)  # noqa: S102
+    (correction,) = doc_globs["result"].corrections.to_dicts()
+    assert (correction["station_id"], correction["break_year"]) == ("A", 2006)
+    assert doc_globs["corrected"].height == doc_globs["daily"].height
