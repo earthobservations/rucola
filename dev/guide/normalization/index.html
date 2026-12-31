@@ -520,6 +520,45 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="How normalization works">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#factors-build-on-each-other" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Factors build on each other
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cap" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Cap
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#group-labels" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Group labels
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -552,6 +591,23 @@
       </span>
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Consensus modes">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#p-values" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        p-values
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -952,6 +1008,45 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="How normalization works">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#factors-build-on-each-other" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Factors build on each other
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cap" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Cap
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#group-labels" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Group labels
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -984,6 +1079,23 @@
       </span>
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Consensus modes">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#p-values" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        p-values
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1114,18 +1226,56 @@
 </code></pre></div>
 <hr />
 <h2 id="how-normalization-works">How normalization works<a class="headerlink" href="#how-normalization-works" title="Permanent link">&para;</a></h2>
-<p>For each station and each procedure step where a break was detected, normalization runs a pipeline of filters. A break is applied only when it passes <strong>all</strong> of them in order:</p>
+<p>Normalization starts from the breaks that <code>run()</code> corrected: it can reject them, but it cannot add a break that <code>run()</code> did not apply (use <a href="../../api/normalization/"><code>RunConfig.run_consensus</code></a> for a more or less sensitive detection). With the default configuration it returns the same corrections, values and labels as <code>run()</code>, provided the tests use the default <code>min_years_from_end</code> and <code>min_relative_signal</code>.</p>
+<p>For each station and each such step, normalization runs a pipeline of filters. A break is applied only when it passes <strong>all</strong> of them in order:</p>
 <ol>
 <li><strong>Edge-effect guard</strong> — individual test results with a break year within <code>min_years_from_end</code> of either series boundary are excluded. Breaks near the endpoints cannot be estimated reliably (Hawkins 1977) and are statistical artefacts of the test window.</li>
 <li><strong>Signal-strength filter</strong> — test results below <code>min_relative_signal</code> (ratio of test statistic to critical value) are excluded at the same stage, even if technically significant. The default of 1.0 matches the binary significance threshold; raise it to demand stronger evidence.</li>
 <li><strong>Consensus</strong> — how many of the remaining (edge-safe, strong-enough) significant tests must agree that the break is real.</li>
 <li><strong>Year agreement</strong> — significant tests must agree on the break year within <code>break_window_years</code> (±years).</li>
-<li><strong>Tiebreak</strong> — when consensus or year agreement fails, optionally fall back to the test with the highest signal.</li>
+<li><strong>Tiebreak</strong> — when consensus or year agreement fails, optionally accept the break if at least one test passes.</li>
 <li><strong>Magnitude filter</strong> — <code>min_correction_magnitude</code> discards trivially small corrections (<code>|factor − 1|</code> in ratio mode, <code>|factor|</code> in difference mode).</li>
 <li><strong>Predicate</strong> — an optional <code>BreakPredicate</code> expression that can inspect all break properties and return <code>True</code> (accept) or <code>False</code> (discard).</li>
 </ol>
-<p>After filtering, corrections are sorted by break year and capped at <code>max_corrections_per_station</code> (default: <strong>2</strong>). The earliest breaks are kept and any further ones are dropped without a warning.</p>
-<p><strong>Overrides bypass the filters, but not the cap.</strong> For stations listed in <code>overrides</code>, the detected breaks and all the filters above are ignored and your <code>(break_year, factor)</code> pairs are used instead. They are still sorted by break year and capped at <code>max_corrections_per_station</code>, so with the default of 2 a third override is silently dropped. Raise the cap if a station needs more.</p>
+<p>A break keeps the year <code>run()</code> used as long as a passing test puts it there. Only if the filters leave no such test (for example a stricter <code>min_years_from_end</code>) does it move to the year of the passing test with the highest signal.</p>
+<h3 id="factors-build-on-each-other">Factors build on each other<a class="headerlink" href="#factors-build-on-each-other" title="Permanent link">&para;</a></h3>
+<p><code>run()</code> estimates each factor on the series with the earlier corrections. So if you reject one, or a break moves, the later factors of that station are estimated again, against the same reference series, from the Q-series stored with each detection. The reference series themselves are not rebuilt, neither for this station nor for stations that used it as a reference.</p>
+<p>Results saved by rucola 0.1.0 have no stored Q-series. They normalize as before as long as nothing earlier is rejected; otherwise the factor from <code>run()</code> is used and a warning is issued, and a break is rejected rather than moved.</p>
+<h3 id="cap">Cap<a class="headerlink" href="#cap" title="Permanent link">&para;</a></h3>
+<p>By default all breaks that pass are applied. With <code>max_corrections_per_station</code> set, those with the strongest evidence are kept (smallest <a href="#p-values">p-value</a>, then highest relative signal) and their factors are estimated without the others.</p>
+<h3 id="group-labels">Group labels<a class="headerlink" href="#group-labels" title="Permanent link">&para;</a></h3>
+<p>A label describes the series that was tested. If the corrections differ from those of <code>run()</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Applied corrections</th>
+<th>Label</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>some detected breaks left out, one applied</td>
+<td><code>IC4</code> or <code>IC5</code></td>
+</tr>
+<tr>
+<td>some detected breaks left out, two or more applied (only results saved by 0.1.0)</td>
+<td><code>IC4</code>, <code>IC5</code> or <code>ICC6</code></td>
+</tr>
+<tr>
+<td>all detected breaks left out</td>
+<td><code>I4</code></td>
+</tr>
+<tr>
+<td><code>overrides</code> that differ from <code>run()</code></td>
+<td><code>UNVERIFIED</code> (never tested)</td>
+</tr>
+<tr>
+<td>a break moved to a year <code>run()</code> did not use</td>
+<td><code>UNVERIFIED</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>UNTESTABLE</code> and <code>INSUFFICIENT_DATA</code> stay unless overrides change the series. The detection result keeps the label of <code>run()</code>.</p>
 <hr />
 <h2 id="edge-effect-guard">Edge-effect guard<a class="headerlink" href="#edge-effect-guard" title="Permanent link">&para;</a></h2>
 <p>The <code>min_years_from_end</code> parameter (default: <strong>5</strong>) discards test results whose break year falls within that many years of the start or end of the test segment. Breakpoints detected near the boundaries of a series cannot be estimated reliably — the test window is too short on one side to distinguish a true break from random variation. This is the edge-effect artefact described by Hawkins (1977).</p>
@@ -1166,18 +1316,49 @@
 </tr>
 <tr>
 <td><code>"strongest_signal"</code></td>
-<td>always use the most significant test, regardless of others</td>
+<td>the test with the highest relative signal passes, whatever the others say</td>
 </tr>
 </tbody>
 </table>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">NormalizationConfig</span><span class="p">(</span><span class="n">consensus</span><span class="o">=</span><span class="s2">&quot;unanimous&quot;</span><span class="p">)</span>   <span class="c1"># very conservative</span>
-<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="n">NormalizationConfig</span><span class="p">(</span><span class="n">consensus</span><span class="o">=</span><span class="s2">&quot;any&quot;</span><span class="p">)</span>         <span class="c1"># most sensitive</span>
-</code></pre></div>
-<p>When consensus is not met, <code>tiebreak</code> controls what happens:</p>
+<p>When consensus is not met, or the passing tests disagree on the year, <code>tiebreak</code> controls what happens:</p>
 <ul>
-<li><code>"strongest_signal"</code> (default) — apply the correction from the test with the highest signal</li>
+<li><code>"strongest_signal"</code> (default) — apply the break if at least one test passes</li>
 <li><code>"skip"</code> — discard the break entirely</li>
 </ul>
+<p>So with the default tiebreak, <code>"any"</code>, <code>"majority"</code> and <code>"unanimous"</code> give <strong>identical results</strong>: one passing test is enough. The three differ only with <code>tiebreak="skip"</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">NormalizationConfig</span><span class="p">(</span><span class="n">consensus</span><span class="o">=</span><span class="s2">&quot;unanimous&quot;</span><span class="p">,</span> <span class="n">tiebreak</span><span class="o">=</span><span class="s2">&quot;skip&quot;</span><span class="p">)</span>   <span class="c1"># very conservative</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="n">NormalizationConfig</span><span class="p">(</span><span class="n">consensus</span><span class="o">=</span><span class="s2">&quot;any&quot;</span><span class="p">,</span> <span class="n">tiebreak</span><span class="o">=</span><span class="s2">&quot;skip&quot;</span><span class="p">)</span>         <span class="c1"># only the years must agree</span>
+</code></pre></div>
+<h3 id="p-values">p-values<a class="headerlink" href="#p-values" title="Permanent link">&para;</a></h3>
+<p><code>relative_signal</code> (statistic / critical value) is not comparable between tests: for the same break SNHT's is typically much larger than Buishand's. <a href="../../api/tests/"><code>p_value(test_result)</code></a> gives the approximate probability of such a signal in a homogeneous series, for every built-in test except STARS (and not for your own tests).</p>
+<p>Pettitt's p-value is conservative: in homogeneous series of 20 to 100 years about 3 % have <code>p &lt;= 0.05</code>.</p>
+<p>Comparable does not mean better at locating a break. By default <code>run()</code> still takes the break year from the test with the highest relative signal, which in practice favors SNHT. <code>RunConfig(rank_by="p_value")</code> takes the one with the smallest p-value instead, and in simulations this was <strong>clearly less accurate</strong> when Pettitt was combined with SNHT or Worsley. With SNHT, Buishand and Pettitt, 100 years and a shift of one standard deviation:</p>
+<table>
+<thead>
+<tr>
+<th><code>rank_by</code></th>
+<th>exact year</th>
+<th>within 2 years</th>
+<th>mean error</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>"relative_signal"</code></td>
+<td>27 %</td>
+<td>60 %</td>
+<td>4.8 years</td>
+</tr>
+<tr>
+<td><code>"p_value"</code></td>
+<td>22 %</td>
+<td>50 %</td>
+<td>9.3 years</td>
+</tr>
+</tbody>
+</table>
+<p>It made little difference for SNHT with Buishand or Easterling–Peterson. It helped only for Buishand with Pettitt, without SNHT or Worsley; those two tests together still located breaks much less accurately than any set with SNHT.</p>
+<p><code>RunConfig(break_window_years=2)</code> additionally requires the tests counted for <code>run_consensus</code> to agree on the year. It is off by default, because a station with two breaks, where the tests each find a different one, then counts as homogeneous.</p>
 <hr />
 <h2 id="break-predicates">Break predicates<a class="headerlink" href="#break-predicates" title="Permanent link">&para;</a></h2>
 <p>A <code>BreakPredicate</code> is a callable object that receives a <a class="autorefs autorefs-internal" title="rucola.BreakInfo(station_id, break_year, factor, step, mode, test_results, n_neighbors=0)
@@ -1204,7 +1385,7 @@
 </tr>
 <tr>
 <td><code>StepIn(steps)</code></td>
-<td>break was detected at one of the given procedure steps (1, 2, 4, 5, 61, 62)</td>
+<td>break was detected at one of the given procedure steps (2, 4, 61, 62)</td>
 </tr>
 <tr>
 <td><code>MagnitudeAbove(threshold)</code></td>
@@ -1229,7 +1410,7 @@
 </tbody>
 </table>
 <p>Note that the <code>*Above</code> predicates differ at the boundary: <code>MagnitudeAbove</code> and <code>SignalAbove</code> are strict (<code>&gt;</code>), while <code>NSignificantAbove</code> and <code>NeighborCountAbove</code> mean "at least <code>n</code>" (<code>&gt;=</code>).</p>
-<p><code>StepIn</code> matches the internal step number of a detection. Step 6 runs two passes, recorded as <code>61</code> (6a) and <code>62</code> (6b), so <code>StepIn({6})</code> matches nothing; use <code>StepIn({61, 62})</code>. Step 3 only classifies and records no detections, so <code>StepIn({3})</code> matches nothing either.</p>
+<p><code>StepIn</code> matches the internal step number of a detection. Step 6 runs two passes, recorded as <code>61</code> (6a) and <code>62</code> (6b), so <code>StepIn({6})</code> matches nothing; use <code>StepIn({61, 62})</code>. Step 3 only classifies and records no detections, and steps 1 and 5 record breaks without correcting the series, so <code>StepIn({1, 3, 5})</code> matches nothing. Step 4 also records, without applying it, the further break of an <code>IC4</code> station, and step 6 keeps its passes on record when it does not apply them.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rucola</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
 <a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>    <span class="n">YearBetween</span><span class="p">,</span> <span class="n">StationIn</span><span class="p">,</span> <span class="n">StepIn</span><span class="p">,</span>
 <a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>    <span class="n">MagnitudeAbove</span><span class="p">,</span> <span class="n">TestSignificant</span><span class="p">,</span>
@@ -1242,7 +1423,7 @@
 <a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a>
 <a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a><span class="n">StationIn</span><span class="p">({</span><span class="s2">&quot;S1&quot;</span><span class="p">,</span> <span class="s2">&quot;S3&quot;</span><span class="p">,</span> <span class="s2">&quot;S7&quot;</span><span class="p">})</span>     <span class="c1"># frozenset or set</span>
 <a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a>
-<a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a><span class="n">StepIn</span><span class="p">({</span><span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">61</span><span class="p">,</span> <span class="mi">62</span><span class="p">})</span>             <span class="c1"># only trust later, more reliable steps</span>
+<a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a><span class="n">StepIn</span><span class="p">({</span><span class="mi">2</span><span class="p">,</span> <span class="mi">4</span><span class="p">})</span>                     <span class="c1"># only the single-break corrections of steps 2 and 4</span>
 <a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a>
 <a id="__codelineno-4-15" name="__codelineno-4-15" href="#__codelineno-4-15"></a><span class="n">MagnitudeAbove</span><span class="p">(</span><span class="n">threshold</span><span class="o">=</span><span class="mf">0.05</span><span class="p">)</span>     <span class="c1"># ratio: |factor − 1| &gt; 0.05</span>
 <a id="__codelineno-4-16" name="__codelineno-4-16" href="#__codelineno-4-16"></a>                                   <span class="c1"># difference: |factor| &gt; 0.05</span>
@@ -1267,10 +1448,10 @@
 <a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="n">p</span> <span class="o">=</span> <span class="n">YearBetween</span><span class="p">(</span><span class="nb">max</span><span class="o">=</span><span class="mi">1970</span><span class="p">)</span> <span class="o">|</span> <span class="n">YearBetween</span><span class="p">(</span><span class="nb">min</span><span class="o">=</span><span class="mi">2000</span><span class="p">)</span>
 <a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>
 <a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="c1"># NOT — invert</span>
-<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="n">p</span> <span class="o">=</span> <span class="o">~</span><span class="n">StepIn</span><span class="p">({</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">})</span>
+<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="n">p</span> <span class="o">=</span> <span class="o">~</span><span class="n">StationIn</span><span class="p">({</span><span class="s2">&quot;S_manual&quot;</span><span class="p">})</span>
 <a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>
 <a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a><span class="c1"># freely nested</span>
-<a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a><span class="n">p</span> <span class="o">=</span> <span class="p">(</span><span class="n">MagnitudeAbove</span><span class="p">(</span><span class="n">threshold</span><span class="o">=</span><span class="mf">0.05</span><span class="p">)</span> <span class="o">&amp;</span> <span class="o">~</span><span class="n">StepIn</span><span class="p">({</span><span class="mi">1</span><span class="p">}))</span> <span class="o">|</span> <span class="n">StationIn</span><span class="p">({</span><span class="s2">&quot;S_priority&quot;</span><span class="p">})</span>
+<a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a><span class="n">p</span> <span class="o">=</span> <span class="p">(</span><span class="n">MagnitudeAbove</span><span class="p">(</span><span class="n">threshold</span><span class="o">=</span><span class="mf">0.05</span><span class="p">)</span> <span class="o">&amp;</span> <span class="n">NSignificantAbove</span><span class="p">(</span><span class="mi">2</span><span class="p">))</span> <span class="o">|</span> <span class="n">StationIn</span><span class="p">({</span><span class="s2">&quot;S_priority&quot;</span><span class="p">})</span>
 </code></pre></div>
 <h3 id="predicate-and-consensus-together">Predicate and consensus together<a class="headerlink" href="#predicate-and-consensus-together" title="Permanent link">&para;</a></h3>
 <p>The predicate runs <strong>after</strong> consensus. This means consensus first decides whether there is enough evidence for a break, and the predicate then decides whether that break should be applied given additional context.</p>
@@ -1291,11 +1472,11 @@
 <p>Use <code>MagnitudeAbove</code> as a predicate when you want to combine the magnitude condition with other predicate logic:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="c1"># magnitude check as part of a composed predicate</span>
 <a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="n">NormalizationConfig</span><span class="p">(</span>
-<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>    <span class="n">predicate</span><span class="o">=</span><span class="n">MagnitudeAbove</span><span class="p">(</span><span class="n">threshold</span><span class="o">=</span><span class="mf">0.05</span><span class="p">)</span> <span class="o">&amp;</span> <span class="o">~</span><span class="n">StepIn</span><span class="p">({</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">})</span>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>    <span class="n">predicate</span><span class="o">=</span><span class="n">MagnitudeAbove</span><span class="p">(</span><span class="n">threshold</span><span class="o">=</span><span class="mf">0.05</span><span class="p">)</span> <span class="o">&amp;</span> <span class="n">NeighborCountAbove</span><span class="p">(</span><span class="mi">4</span><span class="p">)</span>
 <a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="p">)</span>
 </code></pre></div>
 <h3 id="overrides-and-predicates">Overrides and predicates<a class="headerlink" href="#overrides-and-predicates" title="Permanent link">&para;</a></h3>
-<p><code>overrides</code> bypass the predicate entirely. When a station is listed in <code>overrides</code>, no consensus check, predicate or magnitude filter is applied to its corrections. The <code>max_corrections_per_station</code> cap still is.</p>
+<p><code>overrides</code> bypass the predicate entirely. When a station is listed in <code>overrides</code>, no consensus check, predicate, magnitude filter or cap is applied to its corrections.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="n">NormalizationConfig</span><span class="p">(</span>
 <a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>    <span class="n">predicate</span><span class="o">=</span><span class="n">YearBetween</span><span class="p">(</span><span class="nb">min</span><span class="o">=</span><span class="mi">1970</span><span class="p">),</span>
 <a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>    <span class="n">overrides</span><span class="o">=</span><span class="p">{</span>
@@ -1314,26 +1495,26 @@
 <a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a><span class="n">d</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">to_dict</span><span class="p">()</span>
 <a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a><span class="n">p2</span> <span class="o">=</span> <span class="n">BreakPredicate</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">d</span><span class="p">)</span>
 </code></pre></div>
-<p>This means a full <code>NormalizationConfig</code> (including its predicate) can be stored alongside the serialized <code>DetectionResult</code> to reproduce results exactly.</p>
+<p><code>RunConfig</code> and <code>NormalizationConfig</code> have <code>to_dict()</code> / <code>from_dict()</code> too, and the results store them:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="n">result</span> <span class="o">=</span> <span class="n">detection</span><span class="o">.</span><span class="n">normalize</span><span class="p">(</span><span class="n">config</span><span class="p">)</span>
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="n">result</span><span class="o">.</span><span class="n">run_config</span>            <span class="c1"># dict of the RunConfig, without progress and on_step</span>
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="n">result</span><span class="o">.</span><span class="n">normalization_config</span>  <span class="c1"># dict of the NormalizationConfig</span>
+<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="n">result</span><span class="o">.</span><span class="n">run_rucola_version</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">rucola_version</span>
+<a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a>
+<a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a><span class="n">config</span> <span class="o">=</span> <span class="n">NormalizationConfig</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">normalization_config</span><span class="p">)</span>
+</code></pre></div>
+<p>Only built-in tests and predicates can be rebuilt from such a dict; custom ones are recorded by name (a custom test makes <code>RunConfig.from_dict</code> raise). The input data is not stored. Saved files carry a format number, and loading an unknown one raises a <code>ValueError</code>.</p>
 <hr />
 <h2 id="manual-overrides">Manual overrides<a class="headerlink" href="#manual-overrides" title="Permanent link">&para;</a></h2>
 <p>Override the algorithmic detections for specific stations by providing exact <code>(break_year, factor)</code> pairs. This is useful when you have external metadata confirming a break that the algorithm missed or placed incorrectly.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="n">NormalizationConfig</span><span class="p">(</span>
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>    <span class="n">overrides</span><span class="o">=</span><span class="p">{</span>
-<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>        <span class="s2">&quot;S1&quot;</span><span class="p">:</span> <span class="p">[(</span><span class="mi">1978</span><span class="p">,</span> <span class="mf">1.12</span><span class="p">)],</span>             <span class="c1"># one manual correction</span>
-<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a>        <span class="s2">&quot;S2&quot;</span><span class="p">:</span> <span class="p">[(</span><span class="mi">1965</span><span class="p">,</span> <span class="mf">0.95</span><span class="p">),</span> <span class="p">(</span><span class="mi">1990</span><span class="p">,</span> <span class="mf">1.07</span><span class="p">)],</span>  <span class="c1"># two corrections</span>
-<a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a>    <span class="p">}</span>
-<a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a><span class="p">)</span>
-</code></pre></div>
-<p>Overrides replace all algorithmic detections for the named station. Other stations are unaffected.</p>
-<p><code>max_corrections_per_station</code> (default: 2) also limits overrides: only the earliest breaks are applied, and the rest are silently dropped. To apply more, raise the cap. It is a global setting, so it also raises the limit for detected breaks at other stations:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="n">NormalizationConfig</span><span class="p">(</span>
-<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>    <span class="n">max_corrections_per_station</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span>
-<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>    <span class="n">overrides</span><span class="o">=</span><span class="p">{</span>
-<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>        <span class="s2">&quot;S3&quot;</span><span class="p">:</span> <span class="p">[(</span><span class="mi">1955</span><span class="p">,</span> <span class="mf">1.08</span><span class="p">),</span> <span class="p">(</span><span class="mi">1970</span><span class="p">,</span> <span class="mf">0.95</span><span class="p">),</span> <span class="p">(</span><span class="mi">1990</span><span class="p">,</span> <span class="mf">1.07</span><span class="p">)],</span>
-<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a>    <span class="p">},</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>    <span class="n">overrides</span><span class="o">=</span><span class="p">{</span>
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>        <span class="s2">&quot;S1&quot;</span><span class="p">:</span> <span class="p">[(</span><span class="mi">1978</span><span class="p">,</span> <span class="mf">1.12</span><span class="p">)],</span>             <span class="c1"># one manual correction</span>
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>        <span class="s2">&quot;S2&quot;</span><span class="p">:</span> <span class="p">[(</span><span class="mi">1965</span><span class="p">,</span> <span class="mf">0.95</span><span class="p">),</span> <span class="p">(</span><span class="mi">1990</span><span class="p">,</span> <span class="mf">1.07</span><span class="p">)],</span>  <span class="c1"># two corrections</span>
+<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a>    <span class="p">}</span>
 <a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a><span class="p">)</span>
 </code></pre></div>
+<p>Overrides replace all algorithmic detections for the named station. Other stations are unaffected. Every override is applied, however many there are, and each is recorded with <code>step=0</code>. A station ID that is not in the result raises a warning.</p>
 
 
 
