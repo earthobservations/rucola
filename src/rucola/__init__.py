@@ -167,7 +167,7 @@ class Rucola:
     ----------
     González-Rouco et al. (2001), J. Climate 14(5):964–978.
         https://doi.org/10.1175/1520-0442(2001)014<0964:QCAHOP>2.0.CO;2
-    Alexandersson (1986), Int. J. Climatol. 6(6):661–675.
+    Alexandersson (1986), J. Climatol. 6(6):661–675.
     Alexandersson & Moberg (1997), Int. J. Climatol. 17(1):25–34.
     Hanssen-Bauer & Førland (1994), J. Climate 7(7):1001–1013.
 

@@ -57,7 +57,7 @@ selected from the pool of available stations based on:
 
 ## Statistical tests
 
-Five breakpoint tests are available, all operating on the Q-series:
+Six breakpoint tests are available, all operating on the Q-series:
 
 | Test | Reference | Type |
 |---|---|---|
@@ -74,6 +74,31 @@ Each test returns a break year, a test statistic, and a significance flag
 based on a configurable `alpha` level. When multiple tests are used, a
 **consensus rule** (`any`, `majority`, `unanimous`, or `strongest_signal`)
 determines whether a break is accepted.
+
+### Critical values and false-positive rates
+
+On a homogeneous series a test should report a break with probability `alpha`.
+
+| Test | Critical values | Supported `alpha` |
+|---|---|---|
+| SNHT | Simulated values of Khaliq & Ouarda (2007), rescaled by $n/(n-1)$ because rucola standardises with divisor $n$ | 0.01, 0.05, 0.10 |
+| Buishand range | Table of Buishand (1982) | 0.01, 0.05, 0.10 |
+| Pettitt | Analytical approximation of Pettitt (1979) | any |
+| Worsley, Easterling–Peterson | Computed from the improved Bonferroni bound of Worsley (1982) with Siegmund's discrete-time correction | any |
+| STARS | Student $t$ threshold applied to each year | 0.01, 0.05, 0.10 |
+
+The values assume independent, normally distributed Q-series values.
+`benchmarks/critical_values.py` checks SNHT, Buishand, Worsley and
+Easterling–Peterson for 20 to 150 years: without the edge guard the simulated
+rates are within about 10 % of `alpha` (for example 0.047–0.053 at 0.05).
+Breaks within `min_years_from_end` of an end are rejected afterwards, so fewer
+are accepted: with the default of 5 and `alpha=0.05`, about 0.02–0.04 for SNHT,
+Worsley and Easterling–Peterson, and 0.045–0.053 for Buishand.
+
+**STARS is different.** `alpha` is the level of the threshold each year is
+compared with (Rodionov 2004), not of the whole series. With `alpha=0.05` and
+`l=10`, the simulated share of homogeneous series with at least one shift is
+about 0.01 for 20 years, 0.11 for 50, 0.15 for 100 and 0.17 for 150.
 
 ## The six steps
 
@@ -158,9 +183,12 @@ $$T_t^{\text{corr}} = T_t - f, \quad t < t_{\text{break}}$$
 
 - González-Rouco et al. (2001), *J. Climate* 14(5):964–978. [doi:10.1175/1520-0442(2001)014<0964:QCAHOP>2.0.CO;2](https://doi.org/10.1175/1520-0442(2001)014<0964:QCAHOP>2.0.CO;2)
 - Hawkins (1977), *Biometrika* 64(2):279–288. [doi:10.1093/biomet/64.2.279](https://doi.org/10.1093/biomet/64.2.279) — edge-effect artefact in changepoint tests
-- Alexandersson (1986), *Int. J. Climatol.* 6(6):661–675. [doi:10.1002/joc.3370060607](https://doi.org/10.1002/joc.3370060607)
+- Alexandersson (1986), *J. Climatol.* 6(6):661–675. [doi:10.1002/joc.3370060607](https://doi.org/10.1002/joc.3370060607)
 - Alexandersson & Moberg (1997), *Int. J. Climatol.* 17(1):25–34. [doi:10.1002/(SICI)1097-0088(199701)17:1<25::AID-JOC103>3.0.CO;2-J](https://doi.org/10.1002/(SICI)1097-0088(199701)17:1<25::AID-JOC103>3.0.CO;2-J)
-- Buishand (1982), *J. Hydrol.* 58(1–2):11–29. [doi:10.1016/0022-1694(82)90066-X](https://doi.org/10.1016/0022-1694(82)90066-X)
+- Khaliq & Ouarda (2007), *Int. J. Climatol.* 27(5):681–687. [doi:10.1002/joc.1438](https://doi.org/10.1002/joc.1438) — SNHT critical values
+- Worsley (1982), *Biometrika* 69(2):297–302. [doi:10.1093/biomet/69.2.297](https://doi.org/10.1093/biomet/69.2.297) — improved Bonferroni inequality
+- Siegmund & Yakir (2007), *The Statistics of Gene Mapping*, Springer — discrete-time correction
+- Buishand (1982), *J. Hydrol.* 58(1–2):11–27. [doi:10.1016/0022-1694(82)90066-X](https://doi.org/10.1016/0022-1694(82)90066-X)
 - Pettitt (1979), *Appl. Stat.* 28(2):126–135. [doi:10.2307/2346729](https://doi.org/10.2307/2346729)
 - Worsley (1979), *J. Amer. Statist. Assoc.* 74(366):365–367. [doi:10.1080/01621459.1979.10482519](https://doi.org/10.1080/01621459.1979.10482519)
 - Easterling & Peterson (1995), *Int. J. Climatol.* 15(4):369–377. [doi:10.1002/joc.3370150403](https://doi.org/10.1002/joc.3370150403)
