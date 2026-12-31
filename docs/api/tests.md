@@ -11,3 +11,5 @@
 ::: rucola.EasterlingPetersonTest
 
 ::: rucola.StarsTest
+
+::: rucola.p_value

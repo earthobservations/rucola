@@ -127,7 +127,9 @@ STARS (`StarsTest`) is distinct from the other five in that it propagates a runn
 Each test returns a break year, a test statistic, and a significance flag
 based on a configurable `alpha` level. When multiple tests are used, a
 **consensus rule** (`any`, `majority`, `unanimous`, or `strongest_signal`)
-determines whether a break is accepted.
+determines whether a break is accepted. During detection the break years of the
+tests are ignored unless `RunConfig.break_window_years` is set; see
+[p-values](normalization.md#p-values) for this and for how the break year is chosen.
 
 ### Critical values and false-positive rates
 
@@ -164,22 +166,50 @@ eligibility as references in subsequent steps.
 | Step | Candidates | Reference pool | Groups produced |
 |---|---|---|---|
 | **1** | ALL | ALL | H1, I1 |
-| **2** | ALL | H1 + corrected I1 | H2, I2 |
+| **2** | ALL (original) | H1 + corrected I1 | H2, I2 |
 | **3** | corrected I2 | H2 + corrected I2 | HC3, IC3 |
 | **4** | ALL | H2 + HC3 | H4, HC4, I4, IC4 |
 | **5** | I4 | H4 + HC4 | HC5, IC5 |
-| **6** | IC4 + IC5 | H4 + HC4 + HC5 | HCC6, ICC6 |
+| **6** | IC4 + IC5 | H4 + HC4 + HC5 | HCC6, ICC6 (else IC4, IC5 stay) |
 
-Detected breaks are corrected *in-place* before the next step begins (step 3
-only classifies and applies no correction). Step 6 applies a two-pass
-double-break correction: first the later break is corrected on the
-post-first-break sub-series (6a), then the earlier break is corrected on the
-full series (6b). A final diagnostic re-test (6c) checks the doubly-corrected
-series against the same reference pool — if the
-consensus still flags an inhomogeneity, the station is classified `ICC6`
-("still inhomogeneous after two corrections", González-Rouco et al. 2001);
-otherwise `HCC6`. The 6c result is stored as a `DetectionRecord` for
-inspection but is never applied as a correction.
+The procedure follows González-Rouco et al. (2001). The corrections of step 1
+only serve the reference series of step 2: step 2 tests each original series
+again. The series found inhomogeneous at step 2 (I2) or step 4 (I4) are
+corrected once; step 3 and step 5 only test the corrected series. So `H4` means
+no correction, `HC4` the step 2 correction and `HC5` the step 4 correction.
+Reference stations are chosen with the correlations of the series as tested.
+
+Stations with a second break (IC4, IC5) start again from the original series at
+step 6: first the later of the two known breaks is estimated on the data from
+the earlier one onwards (6a), then the earlier one on the full series (6b). A
+final diagnostic re-test (6c) checks the doubly-corrected series against the
+same reference stations: if the consensus still flags an inhomogeneity, the
+station is classified `ICC6` ("still inhomogeneous after two corrections",
+González-Rouco et al. 2001), otherwise `HCC6`. The 6c result is stored as a
+`DetectionRecord` for inspection but is never applied as a correction.
+
+If 6a and 6b do not give two corrections, because a pass finds nothing or cannot
+be run, the step 6 result is discarded: the series keeps the correction of step 2
+or 4 and the label `IC4` or `IC5`, still inhomogeneous. So the label tells how
+many corrections a series carries: none for `H4`, one for `HC4`, `HC5`, `IC4`
+and `IC5`, two for `HCC6` and `ICC6`.
+
+### Where the paper is silent
+
+These are interpretations of rucola, not statements of González-Rouco et al.
+(2001):
+
+- Step 6 starts again from the original series, so its two corrections replace
+  the one of step 2 or 4.
+- The "first inhomogeneity" of step 6 is the chronologically earliest of the two
+  known breaks, not the one detected first.
+- If step 6 does not arrive at two corrections, the earlier correction is kept
+  and the station stays `IC4` or `IC5`. How often this happens depends on the
+  data: in simulations it affected about 1–4 % of the stations reaching step 6
+  without gaps, but about 37 % in networks with gaps and passes that could not
+  be run, and in the DWD scenarios of the test suite more than half. Where the
+  case was rare, its accuracy could not be told apart from keeping whatever
+  step 6 found, or from forcing the known break.
 
 ### Stations that cannot be tested
 
@@ -191,7 +221,8 @@ as homogeneous: it does not join that step's homogeneous reference stations and
 is labelled **UNTESTABLE**, unless a later step can test it. This also applies to
 a station that was tested earlier, for example against stations that are not
 homogeneous, so it can have corrections; `neighbors_by_step` shows at which
-steps it was tested. At step 6, a station that cannot be tested stays `ICC6`.
+steps it was tested. At step 6, a station that cannot be tested stays `IC4` or
+`IC5`.
 
 `RunConfig(station_ids=[...])` limits which stations are reported. All stations
 are still processed and serve as references, so the results are those of a full
@@ -216,7 +247,7 @@ The `NormalizationConfig` controls:
   in agreement on the same break year
 - **tiebreak** — what to do when consensus is not reached
 - **min_correction_magnitude** — ignore corrections below this threshold
-- **max_corrections_per_station** — cap on the number of breaks applied per station, including manual overrides (default: 2)
+- **max_corrections_per_station** — cap on the number of detected breaks applied per station (default: none); the strongest are kept
 
 ### Step size estimation
 

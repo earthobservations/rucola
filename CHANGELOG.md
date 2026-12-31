@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-**Detection results will differ from 0.1.0**, including break years, group classifications and corrections.
+**Detection and normalization results will differ from 0.1.0**, including break years, group classifications and corrections.
 
 ### Added
 
@@ -17,9 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `winsorize_outliers(wet_threshold=...)`.
 - `RunConfig(correlation_method="first_difference")` to select and weight reference stations by the correlation of year-to-year changes (default `"raw"`), `RunConfig.min_overlap_years` (default 10) and `RunConfig.min_neighbors` (default 1).
 - Documentation: a daily-data-to-homogenized-series example.
+- `p_value(test_result)`: a p-value comparable between tests (all built-in tests but STARS), `RunConfig(rank_by="p_value")` to take the break year from the test with the smallest one, and `RunConfig(break_window_years=...)` to make tests agree on the year during detection. Both options are off by default. Ranking by p-value is mostly less accurate at locating breaks (see the normalization guide).
+- `to_dict` / `from_dict` for `RunConfig` and `NormalizationConfig`. Results now store the configurations and rucola versions that produced them, and `DetectionRecord.q_series` the Q-series of each applied break. Saved results from 0.1.0 still load.
 
 ### Changed
 
+- `normalize()` corrections keep the step that detected them instead of `step=0`, which now marks manual overrides only. `HomogenizationResult.corrections` no longer rounds factors to four decimals.
+- Loading a saved result with an unknown format number raises a `ValueError`.
+- `NormalizationConfig.max_corrections_per_station` defaults to `None` (no cap) instead of 2, and applies to detected breaks only.
 - STARS: documented that `alpha` applies to each year, not to the whole series, so its false-positive rate grows with the series length. The calculation is unchanged.
 - The documentation is built with [Zensical](https://zensical.org/) instead of MkDocs and Material for MkDocs. `zensical.toml` replaces `mkdocs.yml`, versions are still deployed with `mike` (Zensical's fork), and `poe docs-build` now fails on warnings such as broken links.
 - The `latest` documentation is the newest release; the documentation of the `main` branch is published as `dev`.
@@ -28,6 +33,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 These can change results compared with 0.1.0:
 
+- `normalize()` could return other corrections than `run()`: the cap of 2 kept the earliest of the breaks whose factors build on each other, and with several tests the median break year was paired with the factor of another year. The default configuration now reproduces `run()`, as long as the tests use the default `min_years_from_end` and `min_relative_signal`. `normalize()` applies only breaks that `run()` applied, and estimates later factors again when an earlier one is rejected. With a cap, the strongest breaks are kept instead of the earliest.
+- Every manual override is applied; before, the cap dropped all but the first two without notice. An override for an unknown station ID warns.
+- The six steps now follow González-Rouco et al. (2001) in what is corrected: the step 1 corrections serve only as references, step 2 tests the original series, step 5 adds no correction, and step 6 starts again from the original series. No series has more than two corrections, and `H4` means uncorrected. `HCC6` and `ICC6` always carry two corrections; if step 6 does not arrive at two, the station keeps the correction of step 2 or 4 and ends as `IC4` or `IC5`. The further break of an `IC4` station is recorded under `detections_by_step[4]`.
+- `normalize()` no longer copies the group label when it applies other corrections than `run()`: the station is then `I4`, `IC4`, `IC5`, `ICC6`, or `UNVERIFIED` (new) for overrides and for breaks moved to another year.
+- The second pass of step 6 (6b) chose and weighted reference stations with correlations from before the first pass had corrected the station.
 - SNHT, the default test, used critical values that were too high, so real breaks were missed. It now uses the simulated values of Khaliq & Ouarda (2007), rescaled to rucola's standardisation (divisor `n`).
 - Worsley and Easterling–Peterson flagged homogeneous short series too often and long ones too rarely. Their critical values now account for the correlation between neighbouring split points and are close to the nominal `alpha` (any `alpha > 0` is still accepted). The reported `critical_value` changes.
 - `winsorize_outliers` no longer erases precipitation at dry stations: for stations without negative values, zeros are by default excluded from the quartiles, which departs from Eq. 1 of González-Rouco et al. (2001) (`wet_threshold=float("-inf")` reproduces the paper's sample); also unlike the bare equation, a station with an IQR of 0 is left untrimmed with a warning, and thresholds are per station and `parameter`.
@@ -38,6 +48,7 @@ These can change results compared with 0.1.0:
 - A neighbor's mean level no longer shifts the reference when its record starts, ends or has gaps. Neighbors are expressed relative to their own level, in difference mode too, and where they cover different years the levels are made comparable. This changes results whenever the reference stations of a candidate do not all cover the same years; in ratio mode also, because a mean over a station's own years carried a smaller bias of the same kind. With identical coverage this step gives the same results up to rounding. False breaks remain likely where groups of neighbors share only a few years, because their levels are then poorly determined: in one simulated setup about half of such cases with 1 shared year and a quarter to a third with 3. Without a trend in the data this can be worse than before, in ratio mode and in difference mode for neighbors with similar mean levels (see the algorithm guide).
 - A station that cannot be tested at a step (too few neighbors, or a series too short to show a break) is no longer treated as homogeneous or used as a homogeneous reference. It is labelled `UNTESTABLE` unless a later step tests it, so fewer stations may be `H4`/`HC4`/`HC5`, and other stations' references can change. Previously `UNTESTABLE` meant no neighbors at any step. Every station is now tested at step 4, including those without neighbors at step 2.
 - `RunConfig.station_ids` limits only which stations are reported; the others remain available as references. Unknown IDs now raise a `ValueError`.
+- `n_neighbors` in `HomogenizationResult.summary` counts the neighbors of the step behind the last applied correction (for step 6, its second pass), or of the last step that tested the station if there is none. Before, it always used the last step.
 - `HomogenizationResult`'s representation counts "not homogeneous" instead of "corrected/remaining" stations.
 
 Input that is now rejected with a clear error: infinite values; missing dates; float date columns; integer dates outside 1500–2200; in the aggregation functions, sub-daily data or two records on one day and `min_coverage` outside [0, 1]; in the annual aggregation functions, unsupported spacings such as weekly (the monthly functions aggregate them as daily data and warn if every month of a station is null); `run()` on empty values.
@@ -46,9 +57,9 @@ Also:
 
 - The `from_*` constructors report missing columns (e.g. `station_id`) instead of failing with a Polars error.
 - Documentation: the algorithm guide gave the correction formulas inverted. Earlier values are multiplied by the ratio factor, or have the difference offset added. The guide also now divides the candidate by its own mean in the ratio Q-series and counts six tests.
-- Documentation: `StepIn` step numbers (step 6 is `61`/`62`, steps 3 and 6 match nothing), the inclusive `NSignificantAbove` / `NeighborCountAbove` thresholds, the optional `parameter` column, `RunConfig.progress` / `on_step`, the project layout and the changelog links.
+- Documentation: `StepIn` step numbers (step 6 is `61`/`62`; 1, 3, 5 and 6 match nothing), the inclusive `NSignificantAbove` / `NeighborCountAbove` thresholds, the optional `parameter` column, `RunConfig.progress` / `on_step`, the project layout and the changelog links.
 - Documentation: what `Rucola.run()` does before step 1 (it neither winsorizes nor aggregates), which stations serve as references at each step, and the documentation site description.
-- Documentation: manual `overrides` are still limited by `max_corrections_per_station`, and the `MagnitudeAbove` / `SignalAbove` thresholds are strict.
+- Documentation: the `MagnitudeAbove` / `SignalAbove` thresholds are strict.
 
 ## [0.1.0] - 2026-06-17
 

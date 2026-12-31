@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from importlib.metadata import PackageNotFoundError, version
+from numbers import Integral, Real
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import polars as pl
 
@@ -12,12 +14,46 @@ if TYPE_CHECKING:
     from rucola._homogeneity import TestResult
     from rucola._normalization import NormalizationConfig
 
+# Format of the saved results. Optional keys can be added without a new number.
+_SCHEMA_VERSION = 1
+_STEP_6, _STEP_6A, _STEP_6B = 6, 61, 62  # a step 6 correction comes from pass 61 or 62
+
+
+def _package_version() -> str | None:
+    try:
+        return version("rucola")
+    except PackageNotFoundError:  # pragma: no cover  # used from a source tree
+        return None
+
+
+def _plain(value: Any) -> Any:  # noqa: ANN401
+    """Return NumPy numbers as Python ones, for JSON; everything else unchanged.
+
+    Nothing is converted to another kind of number, so that recording a setting
+    never fails on, or alters, a value that worked in the computation.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, Integral):
+        return int(value)
+    return float(value) if isinstance(value, Real) else value
+
+
+def _check_schema(d: dict) -> None:
+    found = d.get("_version", _SCHEMA_VERSION)
+    if found != _SCHEMA_VERSION:
+        msg = (
+            f"Unsupported result format _version={found!r}; this rucola reads {_SCHEMA_VERSION}. "
+            "Load the file with the rucola version that wrote it, or a newer one."
+        )
+        raise ValueError(msg)
+
 
 @dataclass
 class CorrectionRecord:
     """One correction applied to a station's series."""
 
-    step: int  # run(): procedure step (1–6); normalize(): always 0
+    step: int  # procedure step (1–6) that detected the break; 0 for a manual override
     break_year: int  # first year of the post-break (corrected-to) segment
     factor: float  # multiplied with (ratio) or added to (difference) pre-break values
 
@@ -106,12 +142,34 @@ class StationResult:
         )
 
 
+def _neighbors_behind(result: StationResult) -> int:
+    """Count the reference stations as described in ``HomogenizationResult.summary``."""
+    tested = result.neighbors_by_step
+    if not tested:
+        return 0
+    step = max((c.step for c in result.corrections), default=0)
+    if step == _STEP_6:
+        step = _STEP_6B if _STEP_6B in tested else _STEP_6A
+    return len(tested.get(step, tested[max(tested)]))
+
+
 @dataclass
 class HomogenizationResult:
-    """Full 6-step homogenization result for all tested stations."""
+    """Full 6-step homogenization result for all tested stations.
+
+    ``run_config`` and ``normalization_config`` are the dicts written by
+    ``RunConfig.to_dict`` and ``NormalizationConfig.to_dict``.
+    ``run_rucola_version`` is the version that ran the detection,
+    ``rucola_version`` the one that normalized it. All four are ``None`` for
+    results saved by 0.1.0.
+    """
 
     station_results: dict[str, StationResult]
     parameter: str
+    run_config: dict | None = None
+    normalization_config: dict | None = None
+    rucola_version: str | None = None
+    run_rucola_version: str | None = None
 
     @property
     def corrections(self) -> pl.DataFrame:
@@ -124,7 +182,7 @@ class HomogenizationResult:
                 "station_id": sid,
                 "step": c.step,
                 "break_year": c.break_year,
-                "factor": round(c.factor, 4),
+                "factor": c.factor,
             }
             for sid, res in self.station_results.items()
             for c in res.corrections
@@ -145,7 +203,10 @@ class HomogenizationResult:
         """One row per tested station.
 
         Sorted by n_corrections descending. Columns: station_id, group,
-        n_corrections, break_years, n_neighbors (from last step used).
+        n_corrections, break_years, n_neighbors. ``n_neighbors`` counts the
+        reference stations of the step behind the last applied correction (for
+        step 6, those of pass 6b). Without such a step (no correction, or only
+        overrides) it is that of the last step that tested the station.
         """
         records = [
             {
@@ -153,7 +214,7 @@ class HomogenizationResult:
                 "group": res.group,
                 "n_corrections": res.n_corrections,
                 "break_years": res.break_years,
-                "n_neighbors": len(res.neighbors_by_step[max(res.neighbors_by_step)]) if res.neighbors_by_step else 0,
+                "n_neighbors": _neighbors_behind(res),
             }
             for sid, res in self.station_results.items()
         ]
@@ -189,17 +250,26 @@ class HomogenizationResult:
     def to_dict(self) -> dict:
         """Serialise to a JSON-compatible dict."""
         return {
-            "_version": 1,
+            "_version": _SCHEMA_VERSION,
             "parameter": self.parameter,
             "station_results": {sid: sr.to_dict() for sid, sr in self.station_results.items()},
+            "run_config": self.run_config,
+            "normalization_config": self.normalization_config,
+            "rucola_version": self.rucola_version,
+            "run_rucola_version": self.run_rucola_version,
         }
 
     @classmethod
     def from_dict(cls, d: dict) -> HomogenizationResult:
         """Deserialise from a dict produced by to_dict."""
+        _check_schema(d)
         return cls(
             parameter=d["parameter"],
             station_results={sid: StationResult.from_dict(sr) for sid, sr in d["station_results"].items()},
+            run_config=d.get("run_config"),
+            normalization_config=d.get("normalization_config"),
+            rucola_version=d.get("rucola_version"),
+            run_rucola_version=d.get("run_rucola_version"),
         )
 
     def to_json(self, path: str | Path) -> None:
@@ -224,6 +294,9 @@ class DetectionRecord:
     factor: float
     test_results: list[TestResult] = field(default_factory=list)
     was_applied: bool = False
+    # Q-series the factor was estimated from, one value per year of the station.
+    # Only stored for applied breaks; None for results saved by 0.1.0.
+    q_series: list[float | None] | None = None
 
     def to_dict(self) -> dict:
         """Serialise to a JSON-compatible dict."""
@@ -233,6 +306,7 @@ class DetectionRecord:
             "factor": self.factor,
             "test_results": [r.to_dict() for r in self.test_results],
             "was_applied": self.was_applied,
+            "q_series": self.q_series,
         }
 
     @classmethod
@@ -246,6 +320,7 @@ class DetectionRecord:
             factor=d["factor"],
             test_results=[TestResult.from_dict(r) for r in d.get("test_results", [])],
             was_applied=d.get("was_applied", False),
+            q_series=d.get("q_series"),
         )
 
 
@@ -332,11 +407,18 @@ class StationDetection:
 
 @dataclass
 class DetectionResult:
-    """Raw output of Rucola.run() — all test results before normalization."""
+    """Raw output of Rucola.run() — all test results before normalization.
+
+    ``run_config`` is the dict written by ``RunConfig.to_dict`` and
+    ``rucola_version`` the version that ran; both are ``None`` for results
+    saved by 0.1.0.
+    """
 
     station_detections: dict[str, StationDetection]
     parameter: str
     mode: CorrectionMode = "ratio"
+    run_config: dict | None = None
+    rucola_version: str | None = None
 
     def normalize(self, config: NormalizationConfig | None = None) -> HomogenizationResult:
         """Apply corrections based on config and return a HomogenizationResult.
@@ -468,10 +550,12 @@ class DetectionResult:
     def to_dict(self) -> dict:
         """Serialise to a JSON-compatible dict."""
         return {
-            "_version": 1,
+            "_version": _SCHEMA_VERSION,
             "parameter": self.parameter,
             "mode": self.mode,
             "station_detections": {sid: sd.to_dict() for sid, sd in self.station_detections.items()},
+            "run_config": self.run_config,
+            "rucola_version": self.rucola_version,
         }
 
     def to_json(self, path: str | Path) -> None:
@@ -481,10 +565,13 @@ class DetectionResult:
     @classmethod
     def from_dict(cls, d: dict) -> DetectionResult:
         """Deserialise from a dict produced by to_dict."""
+        _check_schema(d)
         return cls(
             parameter=d["parameter"],
             mode=d.get("mode", "ratio"),
             station_detections={sid: StationDetection.from_dict(sd) for sid, sd in d["station_detections"].items()},
+            run_config=d.get("run_config"),
+            rucola_version=d.get("rucola_version"),
         )
 
     @classmethod

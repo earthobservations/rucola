@@ -3,9 +3,10 @@
 Locked expected values from a verified run on 2026-12-31. Update if DWD substantially
 revises historical records or the procedure changes.
 
-The values changed from the 2026-06-17 run for two reasons: the SNHT critical values
+The values changed from the 2026-06-17 run for three reasons: the SNHT critical values
 were corrected (the old ones were too high, so SNHT, the default test, missed breaks),
-and neighbors whose records start, end or have gaps create far fewer false breaks.
+neighbors whose records start, end or have gaps create far fewer false breaks, and the
+steps now follow González-Rouco et al. (2001) in which series are corrected.
 """
 
 from __future__ import annotations
@@ -45,15 +46,17 @@ _PRECIPITATION = _Scenario(
     mode="ratio",
     n_stations=380,
     expected_groups={
-        "H4": 244,  # homogeneous (includes stations always found clean)
-        "HC4": 47,  # corrected once at step 4
-        "HC5": 12,  # corrected at step 5
-        "HCC6": 7,  # corrected twice
-        "ICC6": 1,  # still inhomogeneous after two corrections
+        "H4": 176,  # homogeneous without corrections
+        "HC4": 78,  # corrected at step 2, clean at step 4
+        "HC5": 33,  # corrected at step 4, clean at step 5
+        "HCC6": 9,  # corrected twice
+        "ICC6": 2,  # still inhomogeneous after two corrections
+        "IC4": 9,  # a further break at step 4, but step 6 did not find two
+        "IC5": 4,  # the same at step 5
         "INSUFFICIENT_DATA": 69,
         "UNTESTABLE": 0,
     },
-    expected_corrections=185,
+    expected_corrections=146,
     min_factor=0.5,  # multiplicative; < 0.5 or > 2.0 is physically implausible
     max_factor=2.0,
 )
@@ -63,15 +66,17 @@ _TEMPERATURE = _Scenario(
     mode="difference",
     n_stations=58,
     expected_groups={
-        "H4": 19,
-        "HC4": 14,
-        "HC5": 3,
-        "HCC6": 13,  # corrected twice
+        "H4": 13,
+        "HC4": 16,
+        "HC5": 6,
+        "HCC6": 5,  # corrected twice
         "ICC6": 2,  # still inhomogeneous after two corrections
+        "IC4": 9,  # a further break at step 4, but step 6 did not find two
+        "IC5": 0,  # the same at step 5
         "INSUFFICIENT_DATA": 7,
         "UNTESTABLE": 0,
     },
-    expected_corrections=80,
+    expected_corrections=45,
     min_factor=-10.0,  # additive °C offset; ±10°C is the physical plausibility bound
     max_factor=10.0,
 )

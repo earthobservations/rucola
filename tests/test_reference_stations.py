@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import random
 from datetime import date
+from typing import TYPE_CHECKING
 
 import polars as pl
 import pytest
@@ -22,6 +23,9 @@ from rucola._algorithms import (
 )
 from rucola._homogeneity import TestResult
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
 pytestmark = pytest.mark.unit
 
 Series = dict[int, float]
@@ -36,6 +40,8 @@ _HIGH_CORRELATION = 0.7
 _MIN_NEIGHBORS = 4
 _SPY_OVERLAP = 7
 _STEP_3, _STEP_4, _STEP_6A, _STEP_6B = 3, 4, 61, 62  # keys of neighbors_by_step
+_STEP_6C = 63  # key of the re-test in detections_by_step
+_EARLIER, _LATER = 1970, 1990  # two breaks of a scripted station
 
 
 def _rucola(series: dict[str, Series]) -> rucola.Rucola:
@@ -158,11 +164,11 @@ def _lonely_pair() -> dict[str, Series]:
 
 
 def test_station_without_neighbors_at_a_later_step_is_untestable() -> None:
-    """Being tested at step 1 does not make a station homogeneous at step 4."""
+    """Being tested at steps 1 and 2 does not make a station homogeneous at step 4."""
     result = _rucola(_lonely_pair()).run(rucola.RunConfig(mode="difference"))
     x = result.station_detections["X"]
 
-    assert sorted(x.neighbors_by_step) == [1]
+    assert sorted(x.neighbors_by_step) == [1, 2]
     assert x.group == "UNTESTABLE"
 
     normalized = result.normalize()
@@ -369,21 +375,24 @@ def test_separate_groups_of_records_are_each_aligned(mode: CorrectionMode) -> No
 class _ScriptedTest(rucola.SNHTTest):
     """Report a break according to a script, per station and in the order it is tested.
 
+    An entry is whether a break is found, or the year it is found in.
+
     Needs the Q-series to be named after the station, see ``_script``.
     """
 
-    def __init__(self, script: dict[str, list[bool]], break_year: int) -> None:
+    def __init__(self, script: Mapping[str, Sequence[int]], break_year: int) -> None:
         super().__init__()
         self.script = {sid: list(flags) for sid, flags in script.items()}
         self.break_year = break_year
 
     def detect(self, q_series: pl.Series, years: pl.Series) -> TestResult:  # noqa: ARG002
         flags = self.script.get(q_series.name, [])
-        flagged = flags.pop(0) if flags else False
-        return TestResult(self.name, flagged, self.break_year, 2.0 if flagged else 0.0, 1.0, 0, 1900, 2100)
+        entry = flags.pop(0) if flags else False
+        year, flagged = (self.break_year, entry) if isinstance(entry, bool) else (entry, True)
+        return TestResult(self.name, flagged, year, 2.0 if flagged else 0.0, 1.0, 0, 1900, 2100)
 
 
-def _script(monkeypatch: pytest.MonkeyPatch, script: dict[str, list[bool]], break_year: int) -> _ScriptedTest:
+def _script(monkeypatch: pytest.MonkeyPatch, script: Mapping[str, Sequence[int]], break_year: int) -> _ScriptedTest:
     original = rucola.compute_q_series
 
     def named(candidate: pl.Series, reference: pl.Series, mode: CorrectionMode = "ratio") -> pl.Series:
@@ -468,7 +477,74 @@ def test_step_6b_skips_a_q_series_too_short_to_test(monkeypatch: pytest.MonkeyPa
     assert _STEP_4 in a.neighbors_by_step
     assert _STEP_6B not in a.neighbors_by_step
     assert _STEP_6B not in a.detections_by_step
-    assert a.group == "ICC6"
+    assert a.group == "IC4"
+    assert [c.step for c in a.corrections] == [2]
+
+
+# What A gets at each step until it reaches step 6, with breaks in 1990 and 1970:
+# the first one found is the later one.
+_TO_STEP_6: dict[str, tuple[int, list[int]]] = {
+    "IC4": (2, [False, _LATER, False, _EARLIER]),  # steps 1 to 4
+    "IC5": (4, [False, False, _LATER, _EARLIER]),  # steps 1, 2, 4 and 5
+}
+
+
+def _run_to_step_6(monkeypatch: pytest.MonkeyPatch, script: list[int]) -> rucola.DetectionResult:
+    rng = random.Random(11)
+    regional = {y: rng.gauss(0, 1) for y in _YEARS}
+    series = {sid: {y: regional[y] + rng.gauss(0, 0.1) for y in _YEARS} for sid in ("A", "B", "C", "D")}
+    test = _script(monkeypatch, {"A": script}, _BREAK_YEAR)
+    return _rucola(series).run(rucola.RunConfig(mode="difference", tests=[test]))
+
+
+@pytest.mark.parametrize("group", ["IC4", "IC5"])
+def test_step_6_starts_at_the_earlier_of_the_known_breaks(monkeypatch: pytest.MonkeyPatch, group: str) -> None:
+    """Also when the earlier one is the further break, found at step 4 or 5."""
+    _, script = _TO_STEP_6[group]
+
+    a = _run_to_step_6(monkeypatch, [*script, _LATER, _EARLIER]).station_detections["A"]
+
+    q_6a = a.detections_by_step[_STEP_6A].q_series
+    assert q_6a is not None
+    assert [v is None for v in q_6a] == [y < _EARLIER for y in _YEARS]
+    assert [(c.step, c.break_year) for c in a.corrections] == [(6, _LATER), (6, _EARLIER)]
+    assert a.group == "HCC6"
+
+
+@pytest.mark.parametrize("group", ["IC4", "IC5"])
+@pytest.mark.parametrize("passes", [[False, False], [_LATER, False], [False, _EARLIER]])
+def test_step_6_without_two_breaks_keeps_the_earlier_correction(
+    monkeypatch: pytest.MonkeyPatch, group: str, passes: list[int]
+) -> None:
+    """The station stays inhomogeneous with the one correction it had."""
+    step, script = _TO_STEP_6[group]
+
+    result = _run_to_step_6(monkeypatch, [*script, *passes])
+    a = result.station_detections["A"]
+
+    assert a.group == group
+    assert [(c.step, c.break_year) for c in a.corrections] == [(step, _LATER)]
+    assert [s for s, r in a.detections_by_step.items() if r.was_applied] == [step]
+    assert a.detections_by_step[step].q_series is not None
+    assert _STEP_6C not in a.detections_by_step
+    further = a.detections_by_step[4 if group == "IC4" else 5]
+    assert (further.break_year, further.was_applied) == (_EARLIER, False)
+    normalized = result.normalize().station_results["A"]
+    assert normalized.group == group
+    assert normalized.annual_corrected.to_list() == a.annual_corrected.to_list()
+    assert a.annual_corrected.to_list() != a.annual_original.to_list()
+
+
+@pytest.mark.parametrize("group", ["IC4", "IC5"])
+def test_one_step_6_correction_left_is_not_labelled_as_two(monkeypatch: pytest.MonkeyPatch, group: str) -> None:
+    """normalize() names an HCC6 station by the one correction it still applies."""
+    _, script = _TO_STEP_6[group]
+    result = _run_to_step_6(monkeypatch, [*script, _LATER, _EARLIER])
+
+    a = result.normalize(rucola.NormalizationConfig(predicate=rucola.StepIn({_STEP_6B}))).station_results["A"]
+
+    assert [c.step for c in a.corrections] == [6]
+    assert a.group == group
 
 
 def test_every_step_uses_the_correlation_options(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -476,9 +552,14 @@ def test_every_step_uses_the_correlation_options(monkeypatch: pytest.MonkeyPatch
     calls = []
     original = rucola.build_correlation_cache
 
-    def spy(wide: pl.DataFrame, min_overlap_years: int = 10, method: CorrelationMethod = "raw") -> dict:
+    def spy(
+        wide: pl.DataFrame,
+        min_overlap_years: int = 10,
+        method: CorrelationMethod = "raw",
+        for_ids: list[str] | None = None,
+    ) -> dict:
         calls.append((min_overlap_years, method))
-        return original(wide, min_overlap_years, method)
+        return original(wide, min_overlap_years, method, for_ids)
 
     monkeypatch.setattr(rucola, "build_correlation_cache", spy)
     test = _script(monkeypatch, _DOUBLE_BREAK_SCRIPT, 1980)

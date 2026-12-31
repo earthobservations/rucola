@@ -25,6 +25,7 @@ GroupLabel = Literal[
     "ICC6",
     "UNTESTABLE",  # the last test the procedure needed could not be run
     "INSUFFICIENT_DATA",  # series too short or gap too large
+    "UNVERIFIED",  # normalize() only: overrides or a moved break, so never tested
 ]
 _VALID_GROUPS: frozenset[str] = frozenset(get_args(GroupLabel))
 
@@ -86,6 +87,7 @@ def build_correlation_cache(
     annual_wide: pl.DataFrame,
     min_overlap_years: int = 10,
     method: CorrelationMethod = "raw",
+    for_ids: list[str] | None = None,
 ) -> dict[str, dict[str, float]]:
     """Precompute all valid pairwise Pearson correlations from the wide annual DataFrame.
 
@@ -93,6 +95,8 @@ def build_correlation_cache(
     are included. With ``method="first_difference"`` the year-to-year differences
     are correlated instead of the values, and the overlap is counted in
     differences. Call once per step (the corrected series changes each step).
+    With ``for_ids`` only the correlations of these stations are computed, each
+    still with all other stations.
     """
     station_cols = [c for c in annual_wide.columns if c != "year"]
     if not station_cols:
@@ -103,7 +107,7 @@ def build_correlation_cache(
     sub = annual_wide.select(station_cols)
     cache: dict[str, dict[str, float]] = {}
 
-    for sid_a in station_cols:
+    for sid_a in station_cols if for_ids is None else for_ids:
         others = [s for s in station_cols if s != sid_a]
         if not others:
             cache[sid_a] = {}
