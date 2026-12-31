@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Detection results will differ from 0.1.0**, including break years, group classifications and corrections.
+
 ### Added
 
 - Public `rucola.preprocessing` module; its functions are also importable from `rucola`.
@@ -18,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- STARS: documented that `alpha` applies to each year, not to the whole series, so its false-positive rate grows with the series length. The calculation is unchanged.
 - The documentation is built with [Zensical](https://zensical.org/) instead of MkDocs and Material for MkDocs. `zensical.toml` replaces `mkdocs.yml`, versions are still deployed with `mike` (Zensical's fork), and `poe docs-build` now fails on warnings such as broken links.
 - The `latest` documentation is the newest release; the documentation of the `main` branch is published as `dev`.
 
@@ -25,13 +28,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 These can change results compared with 0.1.0:
 
+- SNHT, the default test, used critical values that were too high, so real breaks were missed. It now uses the simulated values of Khaliq & Ouarda (2007), rescaled to rucola's standardisation (divisor `n`).
+- Worsley and Easterling–Peterson flagged homogeneous short series too often and long ones too rarely. Their critical values now account for the correlation between neighbouring split points and are close to the nominal `alpha` (any `alpha > 0` is still accepted). The reported `critical_value` changes.
 - `winsorize_outliers` no longer erases precipitation at dry stations: for stations without negative values, zeros are by default excluded from the quartiles, which departs from Eq. 1 of González-Rouco et al. (2001) (`wet_threshold=float("-inf")` reproduces the paper's sample); also unlike the bare equation, a station with an IQR of 0 is left untrimmed with a warning, and thresholds are per station and `parameter`.
 - NaN is treated as missing by `Rucola` and the preprocessing functions; before, it made a station `UNTESTABLE` or an annual value NaN.
 - Annual coverage uses the real year length, so a leap year needs more days than before at the same `min_coverage`. A year without any valid value is null even with `min_coverage=0`.
 - Integer `date` columns are read as years instead of days since 1970.
 - Unsorted values are sorted by station and date on load instead of raising.
-
-- A neighbor's mean level no longer shifts the reference when its record starts, ends or has gaps. Neighbors are expressed relative to their own level, in difference mode too, and where they cover different years the levels are made comparable. This changes results whenever the reference stations of a candidate do not all cover the same years; in ratio mode also, because a mean over a station's own years carried a smaller bias of the same kind. With identical coverage this step gives the same results up to rounding. False breaks remain likely where groups of neighbors share only a few years, because their levels are then poorly determined: in simulations about half of such cases with 1 shared year and a quarter to a third with 3. Without a trend in the data this can be worse than before, in ratio mode and in difference mode for neighbors with similar mean levels (see the algorithm guide).
+- A neighbor's mean level no longer shifts the reference when its record starts, ends or has gaps. Neighbors are expressed relative to their own level, in difference mode too, and where they cover different years the levels are made comparable. This changes results whenever the reference stations of a candidate do not all cover the same years; in ratio mode also, because a mean over a station's own years carried a smaller bias of the same kind. With identical coverage this step gives the same results up to rounding. False breaks remain likely where groups of neighbors share only a few years, because their levels are then poorly determined: in one simulated setup about half of such cases with 1 shared year and a quarter to a third with 3. Without a trend in the data this can be worse than before, in ratio mode and in difference mode for neighbors with similar mean levels (see the algorithm guide).
 - A station that cannot be tested at a step (too few neighbors, or a series too short to show a break) is no longer treated as homogeneous or used as a homogeneous reference. It is labelled `UNTESTABLE` unless a later step tests it, so fewer stations may be `H4`/`HC4`/`HC5`, and other stations' references can change. Previously `UNTESTABLE` meant no neighbors at any step. Every station is now tested at step 4, including those without neighbors at step 2.
 - `RunConfig.station_ids` limits only which stations are reported; the others remain available as references. Unknown IDs now raise a `ValueError`.
 - `HomogenizationResult`'s representation counts "not homogeneous" instead of "corrected/remaining" stations.
