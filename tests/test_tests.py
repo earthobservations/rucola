@@ -33,7 +33,7 @@ BREAK_POS = 20
 _YEARS = list(range(1980, 1980 + N))
 _BREAK_YEAR_TOLERANCE = 2
 _MIN_SIGNAL_RATIO = 1.0
-_SNHT_CRIT_N10 = 8.45  # tabulated 0.05 critical value for n=10
+_SNHT_CRIT_N10 = 5.637 * 10 / 9  # Khaliq & Ouarda (2007), alpha=0.05, n=10, rescaled to divisor n
 
 
 def _homogeneous() -> tuple[pl.Series, pl.Series]:
@@ -149,7 +149,7 @@ def test_snht_large_n_clamps_to_maximum_table_entry() -> None:
     q = pl.Series("q", [1.0] * 2000)
     years = pl.Series("year", list(range(1000, 3000)))
     result = SNHTTest().detect(q, years)
-    assert result.critical_value == pytest.approx(_SNHT_CRIT[0.05][1000])
+    assert result.critical_value == pytest.approx(_SNHT_CRIT[0.05][1000] * 2000 / 1999)
 
 
 def test_too_short_series_returns_null_result() -> None:
@@ -219,9 +219,9 @@ def test_buishand_invalid_alpha_raises() -> None:
 def test_interpolate_crit_midpoint() -> None:
     """Linear interpolation at the midpoint between two table entries equals their mean."""
     table = _SNHT_CRIT[0.05]
-    # n=25 is halfway between n=20 (9.56) and n=30 (9.83)
-    result = _interpolate_crit(table, 25)
-    assert result == pytest.approx((table[20] + table[30]) / 2, rel=1e-6)
+    # n=27 is halfway between the entries for n=24 and n=30
+    result = _interpolate_crit(table, 27)
+    assert result == pytest.approx((table[24] + table[30]) / 2, rel=1e-6)
 
 
 # ── start-edge guard ─────────────────────────────────────────────────────────
@@ -347,3 +347,120 @@ def test_stars_minimum_regime_length_prevents_double_detection() -> None:
     # At most one break confirmed; second shift (back to 0) falls within next_check window
     assert result.is_significant
     assert result.break_year < _STARS_DOUBLE_BREAK_UPPER_BOUND  # first break, not the reversion
+
+
+# ── calibration under the null ───────────────────────────────────────────────
+
+_NULL_SERIES = 2000
+_RATE_BOUNDS = (0.035, 0.065)  # alpha = 0.05 ± 3 standard errors
+_STARS_RATE_BOUNDS = (0.12, 0.18)  # documented rate for l=10 and 100 years
+
+
+def _rejection_rate(test: HomogenizationTest, n: int) -> float:
+    """Share of independent Gaussian series of length n that the test flags."""
+    rng = random.Random(n)
+    years = pl.Series("year", list(range(n)))
+    flagged = sum(
+        test.detect(pl.Series("q", [rng.gauss(0, 1) for _ in range(n)]), years).is_significant
+        for _ in range(_NULL_SERIES)
+    )
+    return flagged / _NULL_SERIES
+
+
+@pytest.mark.parametrize("n", [20, 100])
+@pytest.mark.parametrize("test_cls", [SNHTTest, BuishandTest, WorsleyTest, EasterlingPetersonTest])
+def test_false_positive_rate_close_to_alpha(test_cls: type[HomogenizationTest], n: int) -> None:
+    """Without the edge guard, about alpha = 5 % of homogeneous series are flagged."""
+    rate = _rejection_rate(test_cls(min_years_from_end=0), n)
+    assert _RATE_BOUNDS[0] <= rate <= _RATE_BOUNDS[1]
+
+
+@pytest.mark.parametrize("alpha", [0.2, 0.01])
+@pytest.mark.parametrize("test_cls", [WorsleyTest, EasterlingPetersonTest])
+def test_false_positive_rate_for_other_alpha(test_cls: type[HomogenizationTest], alpha: float) -> None:
+    """Worsley and Easterling-Peterson are calibrated for any alpha."""
+    rate = _rejection_rate(test_cls(alpha=alpha, min_years_from_end=0), 50)
+    assert 0.6 * alpha <= rate <= 1.4 * alpha
+
+
+def test_stars_false_positive_rate_grows_with_length() -> None:
+    """StarsTest's alpha is per year, as documented: the series-wide rate is higher."""
+    assert _STARS_RATE_BOUNDS[0] <= _rejection_rate(StarsTest(), 100) <= _STARS_RATE_BOUNDS[1]
+
+
+@pytest.mark.parametrize(("n", "published"), [(20, 3.28), (50, 3.16)])
+def test_worsley_critical_value_matches_published_table(n: int, published: float) -> None:
+    """Close to the 5 % values of Worsley (1979).
+
+    Cited via the R package climtrends (archived from CRAN in 2018), not from the paper itself.
+    """
+    q = pl.Series("q", [float(i % 3) for i in range(n)])
+    crit = WorsleyTest().detect(q, pl.Series("year", list(range(n)))).critical_value
+    assert crit == pytest.approx(published, abs=0.06)
+
+
+# ── Easterling-Peterson degrees of freedom (n - 3) ───────────────────────────
+
+
+def _trend_residuals(values: list[float]) -> list[float]:
+    """Residuals of values after removing a fitted straight line."""
+    n = len(values)
+    t = [i - (n - 1) / 2 for i in range(n)]
+    slope = sum(a * v for a, v in zip(t, values, strict=True)) / sum(a * a for a in t)
+    return [v - sum(values) / n - slope * a for v, a in zip(values, t, strict=True)]
+
+
+def test_easterling_peterson_statistic_has_n_minus_3_degrees_of_freedom() -> None:
+    """The statistic is the largest OLS t-value of the step in trend + step regressions."""
+    n = 10
+    q = [0.3, -0.1, 0.4, 0.0, 0.2, 1.4, 1.1, 1.7, 1.2, 1.6]
+    residuals = _trend_residuals(q)
+    t_values = []
+    for k in range(1, n):
+        step = _trend_residuals([float(i >= k) for i in range(n)])
+        ssx = sum(x * x for x in step)
+        slope = sum(x * r for x, r in zip(step, residuals, strict=True)) / ssx
+        rss = sum((r - slope * x) ** 2 for x, r in zip(step, residuals, strict=True))
+        t_values.append(abs(slope) / (rss / (n - 3) / ssx) ** 0.5)
+    result = EasterlingPetersonTest().detect(pl.Series("q", q), pl.Series("year", list(range(n))))
+    assert result.test_statistic == pytest.approx(max(t_values))
+
+
+def test_easterling_peterson_critical_value_matches_simulation() -> None:
+    """The 5 % value for n=10 from 8 million simulated series is 3.944; with n - 2 it would be 3.757."""
+    q = pl.Series("q", [float(i % 3) for i in range(10)])
+    result = EasterlingPetersonTest().detect(q, pl.Series("year", list(range(10))))
+    assert result.critical_value == pytest.approx(3.944, abs=0.02)
+
+
+# ── Worsley degrees of freedom (n - 2) and invalid alpha ─────────────────────
+
+
+def test_worsley_statistic_has_n_minus_2_degrees_of_freedom() -> None:
+    """The statistic is the largest pooled two-sample t-value over all splits."""
+    q = [0.3, -0.1, 0.4, 0.0, 0.2, 1.4, 1.1, 1.7, 1.2, 1.6]
+    n = len(q)
+    t_values = []
+    for k in range(1, n):
+        first, second = q[:k], q[k:]
+        mean_1, mean_2 = sum(first) / k, sum(second) / (n - k)
+        ss = sum((v - mean_1) ** 2 for v in first) + sum((v - mean_2) ** 2 for v in second)
+        t_values.append(abs(mean_1 - mean_2) / (ss / (n - 2) * (1 / k + 1 / (n - k))) ** 0.5)
+    result = WorsleyTest().detect(pl.Series("q", q), pl.Series("year", list(range(n))))
+    assert result.test_statistic == pytest.approx(max(t_values))
+
+
+def test_worsley_critical_value_matches_simulation() -> None:
+    """The 5 % value for n=10 from 8 million simulated series is 3.661; with n - 1 it would be 3.530."""
+    q = pl.Series("q", [float(i % 3) for i in range(10)])
+    result = WorsleyTest().detect(q, pl.Series("year", list(range(10))))
+    assert result.critical_value == pytest.approx(3.661, abs=0.02)
+
+
+@pytest.mark.parametrize("alpha", [0.0, -0.1, float("nan")])
+@pytest.mark.parametrize("test_cls", [WorsleyTest, EasterlingPetersonTest])
+def test_non_positive_or_nan_alpha_raises(test_cls: type[HomogenizationTest], alpha: float) -> None:
+    """Alpha must be a positive number."""
+    q, years = _with_break()
+    with pytest.raises(ValueError, match="alpha"):
+        test_cls(alpha=alpha).detect(q, years)
