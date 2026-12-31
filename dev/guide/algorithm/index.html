@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Climate station data homogenization implementing the González-Rouco et al. (2001) six-step SNHT procedure">
+        <meta name="description" content="Climate station data homogenization implementing the González-Rouco et al. (2001) six-step procedure with six pluggable breakpoint tests">
       
       
       
@@ -1058,10 +1058,10 @@ were not affected by the same change.</p>
 anomaly series that isolates the candidate station's behaviour relative to its
 reference stations.</p>
 <p><strong>Ratio mode</strong> (multiplicative, for precipitation):</p>
-<div class="arithmatex">\[Q_t = \frac{P_t^{(i)}}{\bar{G}_t}\]</div>
-<p>where <span class="arithmatex">\(P_t^{(i)}\)</span> is the candidate value and <span class="arithmatex">\(\bar{G}_t\)</span> is the
-correlation-weighted mean of reference stations, each normalized by their
-long-term mean:</p>
+<div class="arithmatex">\[Q_t = \frac{P_t^{(i)} / \bar{P}^{(i)}}{G_t}\]</div>
+<p>where <span class="arithmatex">\(P_t^{(i)}\)</span> is the candidate value, <span class="arithmatex">\(\bar{P}^{(i)}\)</span> is the candidate's
+own mean, and <span class="arithmatex">\(G_t\)</span> is the correlation-weighted mean of reference stations,
+each likewise normalized by their long-term mean:</p>
 <div class="arithmatex">\[G_t = \frac{\sum_j r_j^2 \cdot P_t^{(j)} / \bar{P}^{(j)}}{\sum_j r_j^2}\]</div>
 <p><strong>Difference mode</strong> (additive, for temperature):</p>
 <div class="arithmatex">\[Q_t = T_t^{(i)} - G_t, \quad G_t = \frac{\sum_j r_j^2 \cdot T_t^{(j)}}{\sum_j r_j^2}\]</div>
@@ -1075,11 +1075,14 @@ selected from the pool of available stations based on:</p>
    (default 0.5) over at least 10 overlapping years are considered</li>
 <li><strong>Distance</strong> (optional) — if <code>max_distance_km</code> is set, stations beyond that
    radius are excluded before correlation is computed</li>
-<li><strong>Group membership</strong> — in later steps, only stations already classified as
-   homogeneous are eligible as references</li>
+<li><strong>Group membership</strong> — each step restricts the pool to certain groups: step 1
+   uses all stations, steps 2 and 3 use homogeneous and corrected inhomogeneous
+   stations, and steps 4 to 6 use only stations classified as homogeneous
+   (including those homogeneous after correction); see
+   <a href="#the-six-steps">the six steps</a></li>
 </ol>
 <h2 id="statistical-tests">Statistical tests<a class="headerlink" href="#statistical-tests" title="Permanent link">&para;</a></h2>
-<p>Five breakpoint tests are available, all operating on the Q-series:</p>
+<p>Six breakpoint tests are available, all operating on the Q-series:</p>
 <table>
 <thead>
 <tr>
@@ -1179,11 +1182,12 @@ eligibility as references in subsequent steps.</p>
 </tr>
 </tbody>
 </table>
-<p>After each step, detected breaks are corrected <em>in-place</em> before the next step
-begins. Step 6 applies a two-pass double-break correction: first the later
-break is corrected on the post-first-break sub-series (6a), then the earlier
-break is corrected on the full series (6b). A final diagnostic re-test (6c)
-checks the doubly-corrected series against the same reference pool — if the
+<p>Detected breaks are corrected <em>in-place</em> before the next step begins (step 3
+only classifies and applies no correction). Step 6 applies a two-pass
+double-break correction: first the later break is corrected on the
+post-first-break sub-series (6a), then the earlier break is corrected on the
+full series (6b). A final diagnostic re-test (6c) checks the doubly-corrected
+series against the same reference pool — if the
 consensus still flags an inhomogeneity, the station is classified <code>ICC6</code>
 ("still inhomogeneous after two corrections", González-Rouco et al. 2001);
 otherwise <code>HCC6</code>. The 6c result is stored as a <code>DetectionRecord</code> for
@@ -1206,7 +1210,7 @@ The <code>NormalizationConfig</code> controls:</p>
   in agreement on the same break year</li>
 <li><strong>tiebreak</strong> — what to do when consensus is not reached</li>
 <li><strong>min_correction_magnitude</strong> — ignore corrections below this threshold</li>
-<li><strong>max_corrections_per_station</strong> — cap on the number of breaks applied</li>
+<li><strong>max_corrections_per_station</strong> — cap on the number of breaks applied per station, including manual overrides (default: 2)</li>
 </ul>
 <h3 id="step-size-estimation">Step size estimation<a class="headerlink" href="#step-size-estimation" title="Permanent link">&para;</a></h3>
 <p>The correction factor <span class="arithmatex">\(f\)</span> is estimated from the Q-series itself, by comparing
@@ -1223,11 +1227,12 @@ correction).  Because the Q-series already cancels the shared climate signal
 against the reference pool, <span class="arithmatex">\(f\)</span> isolates the station-specific shift.</p>
 <h3 id="applying-the-correction">Applying the correction<a class="headerlink" href="#applying-the-correction" title="Permanent link">&para;</a></h3>
 <p><strong>Ratio correction</strong> (precipitation): multiply all values <em>before</em> the break
-by the inverse of the ratio factor:</p>
-<div class="arithmatex">\[P_t^{\text{corr}} = P_t \cdot f^{-1}, \quad t &lt; t_{\text{break}}\]</div>
-<p><strong>Difference correction</strong> (temperature): subtract the additive factor from all
-values before the break:</p>
-<div class="arithmatex">\[T_t^{\text{corr}} = T_t - f, \quad t &lt; t_{\text{break}}\]</div>
+by the ratio factor:</p>
+<div class="arithmatex">\[P_t^{\text{corr}} = P_t \cdot f_{\text{ratio}}, \quad t &lt; t_{\text{break}}\]</div>
+<p><strong>Difference correction</strong> (temperature): add the additive offset to all values
+before the break:</p>
+<div class="arithmatex">\[T_t^{\text{corr}} = T_t + f_{\text{diff}}, \quad t &lt; t_{\text{break}}\]</div>
+<p>In both modes the values from the break year onwards are left unchanged.</p>
 <h2 id="references">References<a class="headerlink" href="#references" title="Permanent link">&para;</a></h2>
 <ul>
 <li>González-Rouco et al. (2001), <em>J. Climate</em> 14(5):964–978. <a href="https://doi.org/10.1175/1520-0442(2001)014&lt;0964:QCAHOP&gt;2.0.CO;2">doi:10.1175/1520-0442(2001)014&lt;0964:QCAHOP&gt;2.0.CO;2</a></li>

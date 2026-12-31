@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Climate station data homogenization implementing the González-Rouco et al. (2001) six-step SNHT procedure">
+        <meta name="description" content="Climate station data homogenization implementing the González-Rouco et al. (2001) six-step procedure with six pluggable breakpoint tests">
       
       
       
@@ -1124,8 +1124,8 @@
 <li><strong>Magnitude filter</strong> — <code>min_correction_magnitude</code> discards trivially small corrections (<code>|factor − 1|</code> in ratio mode, <code>|factor|</code> in difference mode).</li>
 <li><strong>Predicate</strong> — an optional <code>BreakPredicate</code> expression that can inspect all break properties and return <code>True</code> (accept) or <code>False</code> (discard).</li>
 </ol>
-<p>After filtering, corrections are sorted by break year and capped at <code>max_corrections_per_station</code>.</p>
-<p><strong>Overrides bypass the entire pipeline.</strong> Stations listed in <code>overrides</code> skip detection and all filters; their corrections are applied exactly as specified.</p>
+<p>After filtering, corrections are sorted by break year and capped at <code>max_corrections_per_station</code> (default: <strong>2</strong>). The earliest breaks are kept and any further ones are dropped without a warning.</p>
+<p><strong>Overrides bypass the filters, but not the cap.</strong> For stations listed in <code>overrides</code>, the detected breaks and all the filters above are ignored and your <code>(break_year, factor)</code> pairs are used instead. They are still sorted by break year and capped at <code>max_corrections_per_station</code>, so with the default of 2 a third override is silently dropped. Raise the cap if a station needs more.</p>
 <hr />
 <h2 id="edge-effect-guard">Edge-effect guard<a class="headerlink" href="#edge-effect-guard" title="Permanent link">&para;</a></h2>
 <p>The <code>min_years_from_end</code> parameter (default: <strong>5</strong>) discards test results whose break year falls within that many years of the start or end of the test segment. Breakpoints detected near the boundaries of a series cannot be estimated reliably — the test window is too short on one side to distinguish a true break from random variation. This is the edge-effect artefact described by Hawkins (1977).</p>
@@ -1204,11 +1204,11 @@
 </tr>
 <tr>
 <td><code>StepIn(steps)</code></td>
-<td>break was detected at one of the given procedure steps</td>
+<td>break was detected at one of the given procedure steps (1, 2, 4, 5, 61, 62)</td>
 </tr>
 <tr>
 <td><code>MagnitudeAbove(threshold)</code></td>
-<td>correction magnitude exceeds the threshold</td>
+<td>correction magnitude is strictly greater than the threshold</td>
 </tr>
 <tr>
 <td><code>TestSignificant(test_name)</code></td>
@@ -1216,7 +1216,7 @@
 </tr>
 <tr>
 <td><code>SignalAbove(threshold)</code></td>
-<td>maximum relative signal across all tests exceeds the threshold</td>
+<td>maximum relative signal across all tests is strictly greater than the threshold</td>
 </tr>
 <tr>
 <td><code>NSignificantAbove(n)</code></td>
@@ -1228,6 +1228,8 @@
 </tr>
 </tbody>
 </table>
+<p>Note that the <code>*Above</code> predicates differ at the boundary: <code>MagnitudeAbove</code> and <code>SignalAbove</code> are strict (<code>&gt;</code>), while <code>NSignificantAbove</code> and <code>NeighborCountAbove</code> mean "at least <code>n</code>" (<code>&gt;=</code>).</p>
+<p><code>StepIn</code> matches the internal step number of a detection. Step 6 runs two passes, recorded as <code>61</code> (6a) and <code>62</code> (6b), so <code>StepIn({6})</code> matches nothing; use <code>StepIn({61, 62})</code>. Step 3 only classifies and records no detections, so <code>StepIn({3})</code> matches nothing either.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rucola</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
 <a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>    <span class="n">YearBetween</span><span class="p">,</span> <span class="n">StationIn</span><span class="p">,</span> <span class="n">StepIn</span><span class="p">,</span>
 <a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>    <span class="n">MagnitudeAbove</span><span class="p">,</span> <span class="n">TestSignificant</span><span class="p">,</span>
@@ -1240,7 +1242,7 @@
 <a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a>
 <a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a><span class="n">StationIn</span><span class="p">({</span><span class="s2">&quot;S1&quot;</span><span class="p">,</span> <span class="s2">&quot;S3&quot;</span><span class="p">,</span> <span class="s2">&quot;S7&quot;</span><span class="p">})</span>     <span class="c1"># frozenset or set</span>
 <a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a>
-<a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a><span class="n">StepIn</span><span class="p">({</span><span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">})</span>                  <span class="c1"># only trust later, more reliable steps</span>
+<a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a><span class="n">StepIn</span><span class="p">({</span><span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">61</span><span class="p">,</span> <span class="mi">62</span><span class="p">})</span>             <span class="c1"># only trust later, more reliable steps</span>
 <a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a>
 <a id="__codelineno-4-15" name="__codelineno-4-15" href="#__codelineno-4-15"></a><span class="n">MagnitudeAbove</span><span class="p">(</span><span class="n">threshold</span><span class="o">=</span><span class="mf">0.05</span><span class="p">)</span>     <span class="c1"># ratio: |factor − 1| &gt; 0.05</span>
 <a id="__codelineno-4-16" name="__codelineno-4-16" href="#__codelineno-4-16"></a>                                   <span class="c1"># difference: |factor| &gt; 0.05</span>
@@ -1248,7 +1250,7 @@
 <a id="__codelineno-4-18" name="__codelineno-4-18" href="#__codelineno-4-18"></a><span class="n">TestSignificant</span><span class="p">(</span><span class="s2">&quot;snht&quot;</span><span class="p">)</span>            <span class="c1"># only if the SNHT was significant</span>
 <a id="__codelineno-4-19" name="__codelineno-4-19" href="#__codelineno-4-19"></a><span class="n">TestSignificant</span><span class="p">(</span><span class="s2">&quot;buishand&quot;</span><span class="p">)</span>
 <a id="__codelineno-4-20" name="__codelineno-4-20" href="#__codelineno-4-20"></a>
-<a id="__codelineno-4-21" name="__codelineno-4-21" href="#__codelineno-4-21"></a><span class="n">SignalAbove</span><span class="p">(</span><span class="n">threshold</span><span class="o">=</span><span class="mf">1.5</span><span class="p">)</span>         <span class="c1"># signal must be 1.5× the critical value</span>
+<a id="__codelineno-4-21" name="__codelineno-4-21" href="#__codelineno-4-21"></a><span class="n">SignalAbove</span><span class="p">(</span><span class="n">threshold</span><span class="o">=</span><span class="mf">1.5</span><span class="p">)</span>         <span class="c1"># signal must be above 1.5× the critical value</span>
 <a id="__codelineno-4-22" name="__codelineno-4-22" href="#__codelineno-4-22"></a>                                   <span class="c1"># (stricter than the binary 95 % threshold)</span>
 <a id="__codelineno-4-23" name="__codelineno-4-23" href="#__codelineno-4-23"></a>
 <a id="__codelineno-4-24" name="__codelineno-4-24" href="#__codelineno-4-24"></a><span class="n">NSignificantAbove</span><span class="p">(</span><span class="n">n</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>             <span class="c1"># at least 2 tests must be significant</span>
@@ -1293,7 +1295,7 @@
 <a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="p">)</span>
 </code></pre></div>
 <h3 id="overrides-and-predicates">Overrides and predicates<a class="headerlink" href="#overrides-and-predicates" title="Permanent link">&para;</a></h3>
-<p><code>overrides</code> bypass the predicate entirely. When a station is listed in <code>overrides</code>, its corrections are applied exactly as specified — no consensus check, no predicate, no magnitude filter.</p>
+<p><code>overrides</code> bypass the predicate entirely. When a station is listed in <code>overrides</code>, no consensus check, predicate or magnitude filter is applied to its corrections. The <code>max_corrections_per_station</code> cap still is.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="n">NormalizationConfig</span><span class="p">(</span>
 <a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>    <span class="n">predicate</span><span class="o">=</span><span class="n">YearBetween</span><span class="p">(</span><span class="nb">min</span><span class="o">=</span><span class="mi">1970</span><span class="p">),</span>
 <a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>    <span class="n">overrides</span><span class="o">=</span><span class="p">{</span>
@@ -1324,6 +1326,14 @@
 <a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a><span class="p">)</span>
 </code></pre></div>
 <p>Overrides replace all algorithmic detections for the named station. Other stations are unaffected.</p>
+<p><code>max_corrections_per_station</code> (default: 2) also limits overrides: only the earliest breaks are applied, and the rest are silently dropped. To apply more, raise the cap. It is a global setting, so it also raises the limit for detected breaks at other stations:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="n">NormalizationConfig</span><span class="p">(</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>    <span class="n">max_corrections_per_station</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span>
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>    <span class="n">overrides</span><span class="o">=</span><span class="p">{</span>
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>        <span class="s2">&quot;S3&quot;</span><span class="p">:</span> <span class="p">[(</span><span class="mi">1955</span><span class="p">,</span> <span class="mf">1.08</span><span class="p">),</span> <span class="p">(</span><span class="mi">1970</span><span class="p">,</span> <span class="mf">0.95</span><span class="p">),</span> <span class="p">(</span><span class="mi">1990</span><span class="p">,</span> <span class="mf">1.07</span><span class="p">)],</span>
+<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a>    <span class="p">},</span>
+<a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a><span class="p">)</span>
+</code></pre></div>
 
 
 

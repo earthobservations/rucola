@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Climate station data homogenization implementing the González-Rouco et al. (2001) six-step SNHT procedure">
+        <meta name="description" content="Climate station data homogenization implementing the González-Rouco et al. (2001) six-step procedure with six pluggable breakpoint tests">
       
       
       
@@ -1128,6 +1128,7 @@
 <h2 id="installation">Installation<a class="headerlink" href="#installation" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span>rucola<span class="w">           </span><span class="c1"># core (Polars + CSV)</span>
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>pip<span class="w"> </span>install<span class="w"> </span>rucola<span class="o">[</span>duckdb<span class="o">]</span><span class="w">   </span><span class="c1"># with DuckDB support</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>pip<span class="w"> </span>install<span class="w"> </span>rucola<span class="o">[</span>tqdm<span class="o">]</span><span class="w">     </span><span class="c1"># with progress bar support</span>
 </code></pre></div>
 <h2 id="quick-start">Quick start<a class="headerlink" href="#quick-start" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">rucola</span>
@@ -1158,11 +1159,11 @@
 </tr>
 <tr>
 <td><code>values</code></td>
-<td><code>station_id</code>, <code>date</code>, <code>value</code>, <code>parameter</code></td>
+<td><code>station_id</code>, <code>date</code>, <code>value</code></td>
 </tr>
 </tbody>
 </table>
-<p>Values must be at <strong>annual resolution</strong> and pre-filtered to a <strong>single parameter</strong>.</p>
+<p>Values must be at <strong>annual resolution</strong> and pre-filtered to a <strong>single parameter</strong>. A <code>parameter</code> column in <code>values</code> is optional; if present, it must hold only one distinct value.</p>
 <h3 id="loaders">Loaders<a class="headerlink" href="#loaders" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="c1"># from Polars DataFrames</span>
 <a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="n">rucola</span><span class="o">.</span><span class="n">Rucola</span><span class="o">.</span><span class="n">from_polars</span><span class="p">(</span><span class="n">values_df</span><span class="p">,</span> <span class="n">stations_df</span><span class="p">)</span>

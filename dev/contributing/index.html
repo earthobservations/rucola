@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Climate station data homogenization implementing the González-Rouco et al. (2001) six-step SNHT procedure">
+        <meta name="description" content="Climate station data homogenization implementing the González-Rouco et al. (2001) six-step procedure with six pluggable breakpoint tests">
       
       
       
@@ -993,7 +993,7 @@ network.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>src/rucola/
 <a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>├── __init__.py          # Rucola, RunConfig — public API and 6-step procedure
 <a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>├── _algorithms.py       # haversine, Q-series, neighbor selection, correction
-<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>├── _homogeneity.py      # SNHT, Buishand, Pettitt, Worsley, Easterling-Peterson
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>├── _homogeneity.py      # SNHT, Buishand, Pettitt, Worsley, Easterling-Peterson, STARS
 <a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>├── _normalization.py    # NormalizationConfig, Normalizer
 <a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>├── _preprocessing.py    # winsorize_outliers, compute_annual_totals/means
 <a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>└── _results.py          # DetectionResult, HomogenizationResult, serialization

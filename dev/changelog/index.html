@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Climate station data homogenization implementing the González-Rouco et al. (2001) six-step SNHT procedure">
+        <meta name="description" content="Climate station data homogenization implementing the González-Rouco et al. (2001) six-step procedure with six pluggable breakpoint tests">
       
       
       
@@ -811,6 +811,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#fixed_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Fixed
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -948,6 +959,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#fixed_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Fixed
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1005,7 +1027,7 @@
 <p>All notable changes to this project will be documented in this file.</p>
 <p>The format is based on <a href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>,
 and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semantic Versioning</a>.</p>
-<h2 id="unreleased"><a href="https://github.com/gutzbenj/rucola/compare/v0.1.0...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
+<h2 id="unreleased"><a href="https://github.com/earthobservations/rucola/compare/v0.1.0...HEAD">Unreleased</a><a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
 <li>The <code>duckdb</code> extra now installs <code>pyarrow</code>, so <code>Rucola.from_duckdb</code> works after <code>pip install rucola[duckdb]</code>. If <code>pyarrow</code> is missing, the <code>ImportError</code> says how to install it.</li>
@@ -1026,7 +1048,14 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 <ul>
 <li><code>PettittTest</code> computed an incorrect U statistic, which often misplaced the break (usually too late) and could both miss real breaks and report spurious ones. Results of runs that use this test will change (#35).</li>
 </ul>
-<h2 id="010-2026-06-17"><a href="https://github.com/gutzbenj/rucola/releases/tag/v0.1.0">0.1.0</a> - 2026-06-17<a class="headerlink" href="#010-2026-06-17" title="Permanent link">&para;</a></h2>
+<h3 id="fixed_3">Fixed<a class="headerlink" href="#fixed_3" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Documentation: the algorithm guide gave the correction formulas inverted. Earlier values are multiplied by the ratio factor, or have the difference offset added. The guide also now divides the candidate by its own mean in the ratio Q-series and counts six tests.</li>
+<li>Documentation: <code>StepIn</code> step numbers (step 6 is <code>61</code>/<code>62</code>, steps 3 and 6 match nothing), the inclusive <code>NSignificantAbove</code> / <code>NeighborCountAbove</code> thresholds, the optional <code>parameter</code> column, <code>RunConfig.progress</code> / <code>on_step</code>, the project layout and the changelog links.</li>
+<li>Documentation: what <code>Rucola.run()</code> does before step 1 (it neither winsorizes nor aggregates), which stations serve as references at each step, and the documentation site description.</li>
+<li>Documentation: manual <code>overrides</code> are still limited by <code>max_corrections_per_station</code>, and the <code>MagnitudeAbove</code> / <code>SignalAbove</code> thresholds are strict.</li>
+</ul>
+<h2 id="010-2026-06-17"><a href="https://github.com/earthobservations/rucola/releases/tag/v0.1.0">0.1.0</a> - 2026-06-17<a class="headerlink" href="#010-2026-06-17" title="Permanent link">&para;</a></h2>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
 <li>Six-step SNHT homogenization pipeline (<code>Rucola.run()</code> / <code>.normalize()</code>) implementing González-Rouco et al. (2001), including the <strong>step 6c diagnostic re-test</strong> of the doubly-corrected series. <code>HCC6</code> is assigned only when consensus confirms the series is homogeneous after the two González-Rouco corrections; otherwise the station is classified <code>ICC6</code>. The re-test result is stored under <code>detections_by_step[63]</code> for inspection and never applied as a correction.</li>
