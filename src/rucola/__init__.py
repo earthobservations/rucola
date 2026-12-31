@@ -237,8 +237,8 @@ class Rucola:
             msg = "DuckDB and PyArrow are required for from_duckdb(). Install them with: pip install rucola[duckdb]"
             raise ImportError(msg) from e
         with duckdb.connect(str(path), read_only=True) as con:
-            stations = con.execute(f"SELECT * FROM {stations_table}").pl() if stations_table else None  # noqa: S608
-            values = con.execute(f"SELECT * FROM {values_table}").pl()  # noqa: S608
+            stations = con.sql(f"SELECT * FROM {stations_table}").pl() if stations_table else None  # noqa: S608
+            values = con.sql(f"SELECT * FROM {values_table}").pl()  # noqa: S608
         return cls._cast(values, stations, parameter=parameter)
 
     @classmethod

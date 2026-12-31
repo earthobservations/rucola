@@ -54,11 +54,10 @@ dependencies = [
 
 [project.optional-dependencies]
 duckdb = [
-    "duckdb>=1.5.3,<2.0.0",
+    # The lower bounds are the first releases with wheels that install on Python 3.15
+    "duckdb>=2.0.0,<3.0.0",
     # DuckDB needs PyArrow to return Polars frames; no upper bound, as PyArrow releases majors several times a year
-    # The lower bounds are the first releases with wheels for Python 3.13 and 3.14
-    "pyarrow>=18.0.0; python_version < '3.14'",
-    "pyarrow>=22.0.0; python_version >= '3.14'",
+    "pyarrow>=26.0.0",
 ]
 tqdm = ["tqdm>=4.0,<5.0.0"]
 
@@ -83,7 +82,7 @@ docs = [
 ]
 notebooks = [
     "altair>=6.2.1,<7.0.0",
-    "duckdb>=1.5.3,<2.0.0",
+    "duckdb>=2.0.0,<3.0.0",
     "marimo>=0.23.9,<1",
 ]
 
