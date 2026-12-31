@@ -39,7 +39,7 @@ pip install rucola[duckdb]   # with DuckDB support
 pip install rucola[tqdm]     # with progress bar support
 ```
 
-rucola supports Python 3.12 to 3.15, with Polars 1.41.2 or newer 1.x releases, or Polars 2. Python 3.15 requires Polars 2, because Polars 1 does not work there. Free-threaded Python builds (such as 3.15t) are not supported, as Polars ships no wheels for them; uv may pick one, so request a regular build, for example with `uv venv --python 3.15+gil`.
+rucola supports Python 3.12 to 3.15, and requires Polars 2. The optional DuckDB support requires DuckDB 2. Free-threaded Python builds (such as 3.15t) are not supported, as Polars ships no wheels for them; uv may pick one, so request a regular build, for example with `uv venv --python 3.15+gil`.
 
 ## Quick start
 

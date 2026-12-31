@@ -1,5 +1,6 @@
 # /// script
-# # 3.15 needs Polars 2, which the released rucola 0.1.0 does not allow; widen with the next release.
+# # 3.15 needs Polars 2, which the released rucola 0.1.0 does not allow; with the next
+# # release, widen this and require polars>=2.
 # # Free-threaded builds do not work either; if uv picks one, pass e.g. `--python 3.14+gil`.
 # requires-python = ">=3.12,<3.15"
 # dependencies = [

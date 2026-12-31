@@ -32,8 +32,8 @@ poe test-integration  # tests that call the DWD API (requires network)
 
 CI runs the fast and slow tests before a release is published, and on pull requests that change
 code, dependencies, the Tests workflow, or a file with tested code examples (`README.md`,
-`docs/guide/quickstart.md`). They cover Python 3.12 to 3.15 with the Polars 2 release in `uv.lock`,
-and Python 3.12 with the oldest supported Polars 1 release.
+`docs/guide/quickstart.md`). They cover Python 3.12 to 3.15 with the versions in `uv.lock`,
+and Python 3.12 with the oldest supported Polars, DuckDB and PyArrow releases.
 
 The integration tests have their own workflow. It runs weekly, can be started manually, and runs on
 pull requests that change `src/`, the integration tests or that workflow. This check is not required

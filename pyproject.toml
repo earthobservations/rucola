@@ -58,9 +58,7 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "polars>=1.41.2,<3.0.0; python_version < '3.15'",
-    # Polars 1.x is broken on Python 3.15: it installs, but Series methods return None
-    "polars>=2.0.0,<3.0.0; python_version >= '3.15'",
+    "polars>=2.0.0,<3.0.0",
 ]
 
 [project.urls]

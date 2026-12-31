@@ -2380,8 +2380,7 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "duckdb", marker = "extra == 'duckdb'", specifier = ">=2.0.0,<3.0.0" },
-    { name = "polars", marker = "python_full_version < '3.15'", specifier = ">=1.41.2,<3.0.0" },
-    { name = "polars", marker = "python_full_version >= '3.15'", specifier = ">=2.0.0,<3.0.0" },
+    { name = "polars", specifier = ">=2.0.0,<3.0.0" },
     { name = "pyarrow", marker = "extra == 'duckdb'", specifier = ">=26.0.0" },
     { name = "tqdm", marker = "extra == 'tqdm'", specifier = ">=4.21.0,<5.0.0" },
 ]

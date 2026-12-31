@@ -83,12 +83,12 @@ jobs:
       - name: Run slow tests
         run: uv run poe test-slow
 
-  # uv.lock holds Polars 2; this checks the oldest Polars 1 release that rucola still allows (Python < 3.15)
-  polars-1:
+  # checks the oldest Polars, DuckDB and PyArrow releases that rucola allows; keep in step with pyproject.toml
+  oldest-versions:
     needs: filter
     if: needs.filter.outputs.src == 'true' || github.event_name == 'workflow_dispatch' || github.event_name == 'release'
     runs-on: ubuntu-latest
-    name: Python 3.12 with Polars 1
+    name: Python 3.12 with the oldest dependencies
     steps:
       - name: Acquire sources
         uses: actions/checkout@v6
@@ -102,8 +102,8 @@ jobs:
       - name: Install project
         run: |
           uv sync --group test --extra duckdb
-          uv pip install polars==1.41.2
+          uv pip install polars==2.0.0 duckdb==2.0.0 pyarrow==26.0.0
 
-      # --no-sync keeps uv from restoring the locked Polars version
+      # --no-sync keeps uv from restoring the locked versions
       - name: Run tests
         run: uv run --no-sync pytest -m 'not integration'

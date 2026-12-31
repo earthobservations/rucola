@@ -24,13 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** Polars 2 is now required (`>=2.0.0,<3.0.0`). Polars 1 is no longer supported.
+- **Breaking:** The `duckdb` extra now requires DuckDB 2 (`>=2.0.0,<3.0.0`) and PyArrow 26 or newer; DuckDB 1.x is no longer supported by the extra. Database files written by DuckDB 1.x still load, but DuckDB 1.x cannot read files newly created by DuckDB 2 with its default storage version.
 - The `tqdm` extra now requires tqdm 4.21.0 or newer; older releases fail with rucola's progress bar.
-- Polars 2 is now allowed (`>=1.41.2,<3.0.0`). On Python 3.15 Polars 2 is required, because Polars 1 does not work there. On Python 3.12 to 3.14 Polars 1 is still supported, but installers pick Polars 2 unless something else holds it back; pin `polars<2` to stay on Polars 1.
 - `normalize()` corrections keep the step that detected them instead of `step=0`, which now marks manual overrides only. `HomogenizationResult.corrections` no longer rounds factors to four decimals.
 - Loading a saved result with an unknown format number raises a `ValueError`.
 - `NormalizationConfig.max_corrections_per_station` defaults to `None` (no cap) instead of 2, and applies to detected breaks only.
 - STARS: documented that `alpha` applies to each year, not to the whole series, so its false-positive rate grows with the series length. The calculation is unchanged.
-- The `duckdb` extra now requires DuckDB 2 (`>=2.0.0,<3.0.0`) and PyArrow 26 or newer; DuckDB 1.x is no longer supported by the extra. Database files written by DuckDB 1.x still load, but DuckDB 1.x cannot read files newly created by DuckDB 2 with its default storage version.
 - The documentation is built with [Zensical](https://zensical.org/) instead of MkDocs and Material for MkDocs. `zensical.toml` replaces `mkdocs.yml`, versions are still deployed with `mike` (Zensical's fork), and `poe docs-build` now fails on warnings such as broken links.
 - The `latest` documentation is the newest release; the documentation of the `main` branch is published as `dev`.
 - The DWD integration tests have their own workflow. It runs weekly, on demand, and on pull requests that change `src/`, the integration tests or that workflow, but no longer on pushes. The check is not required for merging, since it can also fail when DWD revises its data or the network is unavailable.
@@ -69,7 +69,7 @@ Also:
 
 And:
 
-- With Polars 2, text `date` columns (including `Categorical` and `Enum`) are still read as ISO dates; Polars 2 no longer casts strings to dates. `Categorical` and `Enum` date columns, such as DuckDB `ENUM`, failed before.
+- Text `date` columns are still read as ISO dates, although Polars 2 no longer casts strings to dates. `Categorical` and `Enum` date columns, such as DuckDB `ENUM`, failed before.
 - The `duckdb` extra now installs `pyarrow`, so `Rucola.from_duckdb` works after `pip install rucola[duckdb]`. If `pyarrow` is missing, the `ImportError` says how to install it.
 - Failing tests now fail the Tests workflow, which also runs the slow tests on every matrix entry.
 - A release is published to PyPI only after the tests pass.
