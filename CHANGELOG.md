@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Public `rucola.preprocessing` module; its functions are also importable from `rucola`.
+- `compute_monthly_totals` and `compute_monthly_means`.
+- `compute_annual_totals` / `compute_annual_means` accept monthly and annual input (`resolution`; by default integer years are annual, series of four or more records are judged by their spacing, and short series only by unambiguous dates, otherwise they are treated as daily with a warning) and a per-month completeness rule (`min_month_coverage`); `compute_annual_totals` can scale incomplete years (`rescale`, off by default). `parameter` is now optional.
+- `winsorize_outliers(wet_threshold=...)`.
+- Documentation: a daily-data-to-homogenized-series example.
+
 ### Changed
 
 - The documentation is built with [Zensical](https://zensical.org/) instead of MkDocs and Material for MkDocs. `zensical.toml` replaces `mkdocs.yml`, versions are still deployed with `mike` (Zensical's fork), and `poe docs-build` now fails on warnings such as broken links.
@@ -14,6 +22,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+These can change results compared with 0.1.0:
+
+- `winsorize_outliers` no longer erases precipitation at dry stations: for stations without negative values, zeros are by default excluded from the quartiles, which departs from Eq. 1 of González-Rouco et al. (2001) (`wet_threshold=float("-inf")` reproduces the paper's sample); also unlike the bare equation, a station with an IQR of 0 is left untrimmed with a warning, and thresholds are per station and `parameter`.
+- NaN is treated as missing by `Rucola` and the preprocessing functions; before, it made a station `UNTESTABLE` or an annual value NaN.
+- Annual coverage uses the real year length, so a leap year needs more days than before at the same `min_coverage`. A year without any valid value is null even with `min_coverage=0`.
+- Integer `date` columns are read as years instead of days since 1970.
+- Unsorted values are sorted by station and date on load instead of raising.
+
+Input that is now rejected with a clear error: infinite values; missing dates; float date columns; integer dates outside 1500–2200; in the aggregation functions, sub-daily data or two records on one day and `min_coverage` outside [0, 1]; in the annual aggregation functions, unsupported spacings such as weekly (the monthly functions aggregate them as daily data and warn if every month of a station is null); `run()` on empty values.
+
+Also:
+
+- The `from_*` constructors report missing columns (e.g. `station_id`) instead of failing with a Polars error.
 - Documentation: the algorithm guide gave the correction formulas inverted. Earlier values are multiplied by the ratio factor, or have the difference offset added. The guide also now divides the candidate by its own mean in the ratio Q-series and counts six tests.
 - Documentation: `StepIn` step numbers (step 6 is `61`/`62`, steps 3 and 6 match nothing), the inclusive `NSignificantAbove` / `NeighborCountAbove` thresholds, the optional `parameter` column, `RunConfig.progress` / `on_step`, the project layout and the changelog links.
 - Documentation: what `Rucola.run()` does before step 1 (it neither winsorizes nor aggregates), which stations serve as references at each step, and the documentation site description.

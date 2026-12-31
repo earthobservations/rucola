@@ -63,3 +63,12 @@ def test_readme_block(block: str, doc_globs: dict[str, Any]) -> None:
 def test_quickstart_block(block: str, doc_globs: dict[str, Any]) -> None:
     """Execute one quickstart code block in a pre-populated namespace."""
     exec(compile(block, "<quickstart>", "exec"), doc_globs)  # noqa: S102
+
+
+def test_quickstart_daily_example_finds_the_break(doc_globs: dict[str, Any]) -> None:
+    """The daily-data example is not skipped and finds the break it injects."""
+    (block,) = [b for b in _quickstart_blocks if "compute_monthly_totals(daily" in b]
+    exec(compile(block, "<quickstart>", "exec"), doc_globs)  # noqa: S102
+    (correction,) = doc_globs["homogenized"].corrections.to_dicts()
+    assert (correction["station_id"], correction["break_year"]) == ("A", 2006)
+    assert correction["factor"] == pytest.approx(1 / 0.75, abs=0.05)

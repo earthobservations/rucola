@@ -48,6 +48,7 @@ from rucola._normalization import (  # noqa: F401, TC001
     TestSignificant,
     YearBetween,
 )
+from rucola._preprocessing import _check_columns, _clean_dates, _clean_values
 from rucola._results import (
     CorrectionRecord,
     DetectionRecord,
@@ -55,6 +56,13 @@ from rucola._results import (
     HomogenizationResult,  # noqa: F401
     StationDetection,
     StationResult,  # noqa: F401
+)
+from rucola.preprocessing import (  # noqa: F401
+    compute_annual_means,
+    compute_annual_totals,
+    compute_monthly_means,
+    compute_monthly_totals,
+    winsorize_outliers,
 )
 
 _STATION_ID_SAMPLE_SIZE = 5
@@ -168,7 +176,10 @@ class Rucola:
     Minimum required columns
     ------------------------
     stations : station_id (str), latitude (float), longitude (float)
-    values   : station_id (str), date (date/datetime), value (float)
+    values   : station_id (str), date (date/datetime, or integer year), value (float)
+
+    Missing values are null or NaN; infinite values are rejected. Rows may be
+    in any order: they are sorted by station and date on load.
 
     A ``parameter`` column in ``values`` is optional. If present, it must hold
     only one distinct non-null value.
@@ -193,14 +204,16 @@ class Rucola:
         parameter: str | None = None,
     ) -> None:
         """Initialise directly from pre-loaded DataFrames. Prefer ``from_*`` class methods."""
-        self._check_columns(values, self.VALUES_REQUIRED, "values")
-        self._check_value_dtype(values)
-        self._check_date_order(values)
+        _check_columns(values, self.VALUES_REQUIRED, "values")
+        values = _clean_dates(_clean_values(values)).sort("station_id", "date", maintain_order=True)
         self._check_duplicate_dates(values)
         self._check_single_parameter(values)
 
         if stations is not None:
-            self._check_columns(stations, self.STATIONS_REQUIRED, "stations")
+            _check_columns(stations, self.STATIONS_REQUIRED, "stations")
+            stations = stations.with_columns(
+                pl.col(c).fill_nan(None) for c in ("latitude", "longitude") if stations[c].dtype.is_float()
+            )
             self._check_station_coverage(values, stations)
             self._check_stations(stations)
             self.stations: pl.DataFrame = stations
@@ -296,9 +309,10 @@ class Rucola:
         station and year, then pivot it to one column per station. Stations with
         fewer than ``min_series_years`` non-null years, or with a gap longer than
         ``max_gap_years``, are labelled INSUFFICIENT_DATA and left out.
-        ``run()`` neither winsorizes nor aggregates: do that beforehand, e.g.
-        with ``winsorize_outliers`` and ``compute_annual_totals`` /
-        ``compute_annual_means`` from ``rucola._preprocessing``.
+        ``run()`` neither winsorizes nor aggregates: do that beforehand with
+        the functions in ``rucola.preprocessing``, e.g. ``winsorize_outliers``
+        on monthly totals and then ``compute_annual_totals`` /
+        ``compute_annual_means``.
 
         Steps 1–6 iteratively refine the reference station pool and apply
         corrections. Each step tests a subset of candidate stations using a
@@ -372,6 +386,9 @@ class Rucola:
             raise ValueError(msg)
 
         # ── Step 0: validate resolution and pivot to wide ────────────────
+        if self.values.is_empty():
+            msg = "`values` is empty: there is nothing to homogenize."
+            raise ValueError(msg)
         self._check_annual_resolution(self.values)
         annual_wide_base = (
             self.values.with_columns(pl.col("date").dt.year().alias("year"))
@@ -816,22 +833,6 @@ class Rucola:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _check_date_order(values: pl.DataFrame) -> None:
-        """Raise if any station's dates are not sorted ascending."""
-        unsorted = (
-            values.group_by("station_id")
-            .agg((pl.col("date") == pl.col("date").cum_max()).all().alias("sorted"))
-            .filter(~pl.col("sorted"))["station_id"]
-            .to_list()
-        )
-        if unsorted:
-            n = len(unsorted)
-            sample = sorted(unsorted)[:_STATION_ID_SAMPLE_SIZE]
-            suffix = " ..." if n > _STATION_ID_SAMPLE_SIZE else ""
-            msg = f"{n} station(s) in `values` have dates not sorted ascending: {sample}{suffix}"
-            raise ValueError(msg)
-
-    @staticmethod
     def _check_duplicate_dates(values: pl.DataFrame) -> None:
         """Raise if any station has two records for the same date."""
         dup_ids = values.group_by("station_id", "date").len().filter(pl.col("len") > 1)["station_id"].unique().to_list()
@@ -868,18 +869,10 @@ class Rucola:
         if max_per > 1:
             msg = (
                 f"values has sub-annual resolution ({max_per} records per station-year). "
-                "Pre-aggregate to annual using rucola._preprocessing.compute_annual_totals "
+                "Pre-aggregate to annual using rucola.preprocessing.compute_annual_totals "
                 "or compute_annual_means before passing to Rucola."
             )
             raise ValueError(msg)
-
-    @staticmethod
-    def _check_value_dtype(values: pl.DataFrame) -> None:
-        """Raise if the `value` column is not numeric."""
-        dtype = values["value"].dtype
-        if not dtype.is_numeric():
-            msg = f"`values.value` must be numeric, got {dtype}. Cast to Float64 before loading."
-            raise TypeError(msg)
 
     @staticmethod
     def _check_stations(stations: pl.DataFrame) -> None:
@@ -911,13 +904,6 @@ class Rucola:
             raise ValueError(msg)
 
     @staticmethod
-    def _check_columns(df: pl.DataFrame, required: frozenset[str], name: str) -> None:
-        missing = required - set(df.columns)
-        if missing:
-            msg = f"`{name}` is missing required column(s): {sorted(missing)}"
-            raise ValueError(msg)
-
-    @staticmethod
     def _check_station_coverage(values: pl.DataFrame, stations: pl.DataFrame) -> None:
         """All station_ids in values must have a matching entry in stations."""
         value_ids = set(values["station_id"].unique().to_list())
@@ -938,9 +924,9 @@ class Rucola:
         parameter: str | None = None,
     ) -> Self:
         """Normalise column types and construct the instance."""
+        _check_columns(values, cls.VALUES_REQUIRED, "values")
         values = values.with_columns(pl.col("station_id").cast(pl.String))
         if stations is not None:
+            _check_columns(stations, cls.STATIONS_REQUIRED, "stations")
             stations = stations.with_columns(pl.col("station_id").cast(pl.String))
-        if "date" in values.columns and values["date"].dtype not in (pl.Date, pl.Datetime):
-            values = values.with_columns(pl.col("date").cast(pl.Date))
         return cls(values=values, stations=stations, parameter=parameter)
