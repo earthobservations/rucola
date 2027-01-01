@@ -182,11 +182,19 @@ def evaluate(
     return {name: score(network, detection.normalize(config)) for name, config in normalizations.items()}
 
 
-def pooled(seed: str, mode: Mode, config: NetworkConfig, test: rucola.HomogenizationTest, networks: int) -> Score:
+def pooled(  # noqa: PLR0913
+    seed: str,
+    mode: Mode,
+    config: NetworkConfig,
+    test: rucola.HomogenizationTest,
+    networks: int,
+    *,
+    final_check: bool = False,
+) -> Score:
     """Score one test with the default normalization over several networks."""
     total = Score()
     for i in range(networks):
         network = make_network(f"{seed}/{i}", mode, config)
-        run_config = rucola.RunConfig(mode=mode, tests=[test])
+        run_config = rucola.RunConfig(mode=mode, tests=[test], final_check=final_check)
         total += evaluate(network, run_config, {"": rucola.NormalizationConfig()})[""]
     return total

@@ -128,11 +128,36 @@ def _is_constant(values: list[float | None], magnitudes: list[float], years: int
     return max(shared) - min(shared) <= _CONSTANT_TOL * max(compress(magnitudes, rows))
 
 
+@dataclass(frozen=True)
+class _Column:
+    """What ``build_correlation_cache`` needs to know of one series besides its correlations."""
+
+    present: int  # the years with a value, see _years_with_value
+    constant: tuple[list[float | None], list[float]] | None  # input of _is_constant, if it may be constant
+
+
+def _describe_columns(
+    annual_wide: pl.DataFrame, min_overlap_years: int, method: CorrelationMethod
+) -> dict[str, _Column]:
+    """Return the ``_Column`` of every station; each depends on its own series only."""
+    series = _first_differences(annual_wide) if method == "first_difference" else annual_wide
+    columns: dict[str, _Column] = {}
+    for sid in annual_wide.columns:
+        if sid == "year":
+            continue
+        values = series[sid].to_list()
+        levels = values if method == "raw" else annual_wide[sid].to_list()
+        maybe = _possibly_constant(values, levels, min_overlap_years)
+        columns[sid] = _Column(_years_with_value(values), (values, _magnitudes(levels, method)) if maybe else None)
+    return columns
+
+
 def build_correlation_cache(
     annual_wide: pl.DataFrame,
     min_overlap_years: int = 10,
     method: CorrelationMethod = "raw",
     for_ids: list[str] | None = None,
+    columns: dict[str, _Column] | None = None,
 ) -> dict[str, dict[str, float]]:
     """Precompute all valid pairwise Pearson correlations from the wide annual DataFrame.
 
@@ -143,22 +168,17 @@ def build_correlation_cache(
     rounding, over the years (or differences) both have.
     Call once per step (the corrected series changes each step).
     With ``for_ids`` only the correlations of these stations are computed, each
-    still with all other stations.
+    still with all other stations. ``columns`` is the result of
+    ``_describe_columns`` for the same frame, to save the work in repeated calls.
     """
     station_cols = [c for c in annual_wide.columns if c != "year"]
     if not station_cols:
         return {}
 
+    if columns is None:
+        columns = _describe_columns(annual_wide, min_overlap_years, method)
     series = _first_differences(annual_wide) if method == "first_difference" else annual_wide
     sub = series.select(station_cols)
-    present: dict[str, int] = {}
-    constant: dict[str, tuple[list[float | None], list[float]]] = {}  # only the series that may be
-    for sid in station_cols:
-        values = sub[sid].to_list()
-        levels = values if method == "raw" else annual_wide[sid].to_list()
-        present[sid] = _years_with_value(values)
-        if _possibly_constant(values, levels, min_overlap_years):
-            constant[sid] = (values, _magnitudes(levels, method))
     cache: dict[str, dict[str, float]] = {sid: {} for sid in (station_cols if for_ids is None else for_ids)}
 
     for sid_a, found in cache.items():
@@ -171,11 +191,12 @@ def build_correlation_cache(
         # comes first, as pl.corr(a, b) and pl.corr(b, a) can differ in the last bits.
         row = sub.select(pl.concat_list(pl.corr(pl.col(sid_a), pl.col(others)))).item()
         for sid_b, v in zip(others, row, strict=True):
-            shared = present[sid_a] & present[sid_b]
+            pair = (columns[sid_a], columns[sid_b])
+            shared = pair[0].present & pair[1].present
             if v is None or math.isnan(v) or shared.bit_count() < min_overlap_years:
                 continue
             # pl.corr of a constant series is rounding noise, often exactly 1 or -1
-            if any(s in constant and _is_constant(*constant[s], shared) for s in (sid_a, sid_b)):
+            if any(c.constant is not None and _is_constant(*c.constant, shared) for c in pair):
                 continue
             found[sid_b] = v
 

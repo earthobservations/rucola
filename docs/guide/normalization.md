@@ -30,11 +30,15 @@ For each station and each such step, normalization runs a pipeline of filters. A
 6. **Magnitude filter** — `min_correction_magnitude` discards trivially small corrections (`|factor − 1|` in ratio mode, `|factor|` in difference mode).
 7. **Predicate** — an optional `BreakPredicate` expression that can inspect all break properties and return `True` (accept) or `False` (discard).
 
+With [`RunConfig(final_check=True)`](algorithm.md#final-check), `run()` has already dropped the breaks it did not confirm, so normalization cannot apply them.
+
 A break keeps the year `run()` used as long as a passing test puts it there. Only if the filters leave no such test (for example a stricter `min_years_from_end`) does it move to the year of the passing test with the highest signal.
 
 ### Factors build on each other
 
 `run()` estimates each factor on the series with the earlier corrections. So if you reject one, or a break moves, the later factors of that station are estimated again, against the same reference series, from the Q-series stored with each detection. The reference series themselves are not rebuilt, neither for this station nor for stations that used it as a reference.
+
+After the [final check](algorithm.md#final-check) each factor is relative to the series with *all* other corrections of the station, so rejecting one re-estimates the others, earlier or later.
 
 Results saved by rucola 0.1.0 have no stored Q-series. They normalize as before as long as nothing earlier is rejected; otherwise the factor from `run()` is used and a warning is issued, and a break is rejected rather than moved.
 

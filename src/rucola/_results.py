@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, version
 from numbers import Integral, Real
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import polars as pl
 
@@ -63,7 +63,12 @@ class CorrectionRecord:
 
 @dataclass
 class StationResult:
-    """Full homogenization result for one station."""
+    """Full homogenization result for one station.
+
+    ``dropped_by_final_check`` lists the corrections that
+    ``RunConfig(final_check=True)`` dropped from the detection, with the factors
+    they had before. It is empty without the final check.
+    """
 
     station_id: str
     group: GroupLabel  # final classification, e.g. "H2", "HC3", "HCC6"
@@ -72,6 +77,7 @@ class StationResult:
     annual_original: pl.Series
     annual_corrected: pl.Series
     years: pl.Series
+    dropped_by_final_check: list[CorrectionRecord] = field(default_factory=list)
 
     @property
     def n_corrections(self) -> int:
@@ -97,6 +103,7 @@ class StationResult:
             self.station_id == other.station_id
             and self.group == other.group
             and self.corrections == other.corrections
+            and self.dropped_by_final_check == other.dropped_by_final_check
             and self.neighbors_by_step == other.neighbors_by_step
             and self.annual_original.equals(other.annual_original)
             and self.annual_corrected.equals(other.annual_corrected)
@@ -105,7 +112,7 @@ class StationResult:
 
     def to_dict(self) -> dict:
         """Serialise to a JSON-compatible dict."""
-        return {
+        d = {
             "station_id": self.station_id,
             "group": self.group,
             "corrections": [{"step": c.step, "break_year": c.break_year, "factor": c.factor} for c in self.corrections],
@@ -125,6 +132,11 @@ class StationResult:
             "annual_corrected": self.annual_corrected.to_list(),
             "years": self.years.to_list(),
         }
+        if self.dropped_by_final_check:
+            d["dropped_by_final_check"] = [
+                {"step": c.step, "break_year": c.break_year, "factor": c.factor} for c in self.dropped_by_final_check
+            ]
+        return d
 
     @classmethod
     def from_dict(cls, d: dict) -> StationResult:
@@ -142,6 +154,7 @@ class StationResult:
             annual_original=pl.Series(sid, d["annual_original"]),
             annual_corrected=pl.Series(sid, d["annual_corrected"]),
             years=pl.Series("year", d["years"]),
+            dropped_by_final_check=[CorrectionRecord(**c) for c in d.get("dropped_by_final_check", [])],
         )
 
 
@@ -368,7 +381,12 @@ class HomogenizationResult:
 
 @dataclass
 class DetectionRecord:
-    """All test results for one station at one procedure step."""
+    """All test results for one station at one procedure step.
+
+    ``final_check`` says what ``RunConfig(final_check=True)`` did with the
+    correction of this step: ``"kept"``, with ``factor`` and ``q_series`` those
+    of the final check, or ``"dropped"``. Otherwise it is ``None``.
+    """
 
     step: int
     break_year: int | None
@@ -378,10 +396,11 @@ class DetectionRecord:
     # Q-series the factor was estimated from, one value per year of the station.
     # Only stored for applied breaks; None for results saved by 0.1.0.
     q_series: list[float | None] | None = None
+    final_check: Literal["kept", "dropped"] | None = None
 
     def to_dict(self) -> dict:
         """Serialise to a JSON-compatible dict."""
-        return {
+        d: dict[str, Any] = {
             "step": self.step,
             "break_year": self.break_year,
             "factor": self.factor,
@@ -389,6 +408,9 @@ class DetectionRecord:
             "was_applied": self.was_applied,
             "q_series": self.q_series,
         }
+        if self.final_check is not None:
+            d["final_check"] = self.final_check
+        return d
 
     @classmethod
     def from_dict(cls, d: dict) -> DetectionRecord:
@@ -402,6 +424,7 @@ class DetectionRecord:
             test_results=[TestResult.from_dict(r) for r in d.get("test_results", [])],
             was_applied=d.get("was_applied", False),
             q_series=d.get("q_series"),
+            final_check=d.get("final_check"),
         )
 
 
@@ -604,7 +627,8 @@ class DetectionResult:
             ]
             for step, rec in sorted(det.detections_by_step.items()):
                 year_str = "—" if rec.break_year is None else str(rec.break_year)
-                lines.append(_row(_step_label(step), year_str, "yes" if rec.was_applied else "no"))
+                applied = "yes" if rec.was_applied else "no"
+                lines.append(_row(_step_label(step), year_str, "dropped" if rec.final_check == "dropped" else applied))
             lines.append("")
 
             for step, rec in sorted(det.detections_by_step.items()):
@@ -613,6 +637,8 @@ class DetectionResult:
 
                 break_years = {tr.break_year for tr in rec.test_results if tr.is_significant}
                 status = "applied" if rec.was_applied else "not applied"
+                if rec.final_check == "dropped":
+                    status = "dropped by the final check"
                 heading = f"### Step {_step_label(step)} · {status}"
                 if len(break_years) > 1:
                     heading += f" · ⚠ year disagreement {sorted(break_years)}"

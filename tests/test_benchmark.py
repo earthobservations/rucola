@@ -65,6 +65,22 @@ def test_breaks_are_found_and_corrected(mode: Mode) -> None:
 
 
 @pytest.mark.slow
+def test_final_check_corrects_fewer_break_free_stations() -> None:
+    """RunConfig(final_check=True) spares many of them and hardly loses a true break."""
+    off, on = (
+        sum(
+            (pooled(f"{_SEED}/main", m, _REALISTIC, rucola.SNHTTest(), _NETWORKS, final_check=check) for m in _MODES),
+            Score(),
+        )
+        for check in (False, True)
+    )
+
+    # Over 80 other sets of networks the ratio was 0.41 +- 0.11 and the loss 0.6 +- 0.4 points
+    assert on.false_alarm_rate < 0.75 * off.false_alarm_rate
+    assert on.hit_rate > off.hit_rate - 0.025
+
+
+@pytest.mark.slow
 def test_pettitt_finds_and_places_breaks() -> None:
     """Pettitt's test finds most breaks and puts them near the true year."""
     config = NetworkConfig(share_two=0)

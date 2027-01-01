@@ -47,6 +47,12 @@ _INCOMPLETE_GROUPS: dict[GroupLabel, GroupLabel] = {
     "HCC6": "ICC6",
 }
 
+
+def _recorded_step(step: int) -> int:
+    """Return the step of a correction: both passes of step 6 are step 6."""
+    return 6 if step in _STEP_6_PASSES else step
+
+
 # ---------------------------------------------------------------------------
 # BreakInfo — context passed to predicates
 # ---------------------------------------------------------------------------
@@ -464,7 +470,7 @@ def _edge_safe(tr: TestResult, min_years: int) -> bool:
 
 
 def supported_values(
-    q_series: pl.Series, years: pl.Series, test_results: list[TestResult], break_year: int
+    q_series: pl.Series, years: pl.Series, test_results: list[TestResult], break_year: int, window: int = 0
 ) -> pl.Series:
     """Return *q_series* limited to the values behind the break, for estimating its factor.
 
@@ -475,8 +481,10 @@ def supported_values(
     even if another one tested the whole series. If no value would remain before
     the break or from it on, all values are used. It depends only on what a
     detection stores, so ``run()`` and ``normalize()`` select the same values.
+    With ``window`` the results within that many years of the break year count
+    too, as in the final check, which confirms a break that far off.
     """
-    supporting = [r for r in test_results if r.is_significant and r.break_year == break_year]
+    supporting = [r for r in test_results if r.is_significant and abs(r.break_year - break_year) <= window]
     if not supporting:
         return q_series
     first = max(r.segment_start for r in supporting)
@@ -486,6 +494,26 @@ def supported_values(
     if {y >= break_year for v, y in zip(values, years.to_list(), strict=True) if v is not None} != {False, True}:
         return q_series
     return pl.Series(q_series.name, values, dtype=pl.Float64)
+
+
+def swap_corrections(
+    q_series: pl.Series,
+    years: pl.Series,
+    old: list[tuple[int, float]],
+    new: list[tuple[int, float]],
+    mode: CorrectionMode,
+) -> pl.Series:
+    """Return *q_series* with the corrections *old* taken out and *new* put in, each a (break_year, factor)."""
+    q = []
+    for value, y in zip(q_series.to_list(), years.to_list(), strict=True):
+        v = value
+        if v is not None:
+            for pairs, sign in ((old, -1), (new, 1)):
+                for break_year, f in pairs:
+                    if y < break_year:
+                        v = v * f**sign if mode == "ratio" else v + sign * f
+        q.append(v)
+    return pl.Series(q_series.name, q, dtype=pl.Float64)
 
 
 # ---------------------------------------------------------------------------
@@ -611,6 +639,10 @@ class Normalizer:
     earlier corrections. If one of those is rejected, the later factors are
     estimated again from the Q-series stored in the detection, against the same
     reference series.
+
+    After ``RunConfig(final_check=True)`` each factor is relative to the series
+    with all other corrections of the station, so all of them are re-estimated if
+    one is rejected. The final check itself is not repeated.
     """
 
     def __init__(self, config: NormalizationConfig) -> None:
@@ -650,6 +682,11 @@ class Normalizer:
                 annual_original=det.annual_original,
                 annual_corrected=annual,
                 years=det.years,
+                dropped_by_final_check=[
+                    CorrectionRecord(step=_recorded_step(step), break_year=rec.break_year, factor=rec.factor)
+                    for step, rec in sorted(det.detections_by_step.items())
+                    if rec.final_check == "dropped" and rec.break_year is not None
+                ],
             )
 
         return HomogenizationResult(
@@ -689,15 +726,17 @@ class Normalizer:
         }
         allowed = list(detected)
         cap = self._cfg.max_corrections_per_station
+        checked = any(rec.final_check == "kept" for rec in detected.values())
+        replay = self._replay_checked if checked else self._replay
         while True:
-            applied = self._replay(det, detected, allowed, mode)
+            applied = replay(det, detected, allowed, mode)
             if cap is None or len(applied) <= cap:
                 break
             # Keep the strongest; the factors depend on each other, so start over
             ranked = sorted(applied, key=lambda s: self._evidence(detected[s], applied[s][0]), reverse=True)
             allowed = sorted(ranked[:cap])
         return [
-            CorrectionRecord(step=6 if step in _STEP_6_PASSES else step, break_year=year, factor=factor)
+            CorrectionRecord(step=_recorded_step(step), break_year=year, factor=factor)
             for step, (year, factor) in applied.items()
         ]
 
@@ -717,23 +756,59 @@ class Normalizer:
                 continue
             in_run = [(r.break_year, r.factor) for s, r in detected.items() if s < step and r.break_year is not None]
             factor = self._factor(det, rec, year, in_run, list(applied.values()), mode)
-            magnitude = abs(factor - 1.0) if mode == "ratio" else abs(factor)
-            if magnitude < self._cfg.min_correction_magnitude:
-                continue
-            if self._cfg.predicate is not None:
-                info = BreakInfo(
-                    station_id=det.station_id,
-                    break_year=year,
-                    factor=factor,
-                    step=step,
-                    mode=mode,
-                    test_results=rec.test_results,
-                    n_neighbors=len(det.neighbors_by_step.get(step, [])),
-                )
-                if not self._cfg.predicate(info):
-                    continue
-            applied[step] = (year, factor)
+            if self._accepts(det, rec, step, year, factor, mode):
+                applied[step] = (year, factor)
         return applied
+
+    def _replay_checked(
+        self,
+        det: StationDetection,
+        detected: dict[int, DetectionRecord],
+        allowed: list[int],
+        mode: CorrectionMode,
+    ) -> dict[int, tuple[int, float]]:
+        """Like :meth:`_replay`, for corrections that went through the final check."""
+        years = {step: year for step in allowed if (year := self._resolve(detected[step])) is not None}
+        while True:
+            applied = {step: (year, detected[step].factor) for step, year in years.items()}
+            for step, year in years.items():
+                in_run = [(r.break_year, r.factor) for s, r in detected.items() if s != step and r.break_year]
+                others = [pair for s, pair in applied.items() if s != step]
+                applied[step] = (year, self._factor(det, detected[step], year, in_run, others, mode))
+            accepted = {
+                step: year
+                for step, (year, factor) in applied.items()
+                if self._accepts(det, detected[step], step, year, factor, mode)
+            }
+            if len(accepted) == len(years):
+                return applied
+            years = accepted  # the factors of the others depend on the rejected ones
+
+    def _accepts(  # noqa: PLR0913
+        self,
+        det: StationDetection,
+        rec: DetectionRecord,
+        step: int,
+        year: int,
+        factor: float,
+        mode: CorrectionMode,
+    ) -> bool:
+        """Whether the correction passes the magnitude filter and the predicate."""
+        magnitude = abs(factor - 1.0) if mode == "ratio" else abs(factor)
+        if magnitude < self._cfg.min_correction_magnitude:
+            return False
+        if self._cfg.predicate is None:
+            return True
+        info = BreakInfo(
+            station_id=det.station_id,
+            break_year=year,
+            factor=factor,
+            step=step,
+            mode=mode,
+            test_results=rec.test_results,
+            n_neighbors=len(det.neighbors_by_step.get(step, [])),
+        )
+        return self._cfg.predicate(info)
 
     def _resolve(self, rec: DetectionRecord) -> int | None:
         """Apply consensus + tiebreak; return the break year, or None to reject the break."""
@@ -781,21 +856,16 @@ class Normalizer:
         if rec.q_series is None or (mode == "ratio" and any(f == 0 for _, f in in_run)):
             warnings.warn(
                 f"{det.station_id}: the detection stores no Q-series (saved by an older rucola), so a factor "
-                "cannot be re-estimated for the changed corrections; the one from run() is used.",
+                "cannot be re-estimated for the changed corrections (or one of them has a factor of 0, which "
+                "cannot be taken out); the one from run() is used.",
                 stacklevel=2,
             )
             return rec.factor
-        # Swap run()'s earlier corrections for the applied ones in the Q-series
-        q = []
-        for value, y in zip(rec.q_series, det.years.to_list(), strict=True):
-            v = value
-            if v is not None:
-                for pairs, sign in ((in_run, -1), (applied, 1)):
-                    for break_year, f in pairs:
-                        if y < break_year:
-                            v = v * f**sign if mode == "ratio" else v + sign * f
-            q.append(v)
-        values = supported_values(pl.Series("q", q, dtype=pl.Float64), det.years, rec.test_results, year)
+        # Swap run()'s corrections for the applied ones in the Q-series
+        q = swap_corrections(pl.Series("q", rec.q_series, dtype=pl.Float64), det.years, in_run, applied, mode)
+        # After the final check q holds only the values behind the factor at the break year
+        checked = rec.final_check == "kept" and year == rec.break_year
+        values = q if checked else supported_values(q, det.years, rec.test_results, year)
         return compute_correction_factor(values, det.years, year, mode)
 
     def _evidence(self, rec: DetectionRecord, year: int) -> tuple[bool, float, float]:

@@ -284,6 +284,89 @@ Stations with fewer non-null years than `min_series_years`, or
 with a consecutive null gap exceeding `max_gap_years`, are labelled
 **INSUFFICIENT_DATA** and skipped entirely.
 
+## Final check
+
+`RunConfig(final_check=True)` tests every correction once more after the six
+steps. It is **off by default and not part of González-Rouco et al. (2001)**.
+
+It addresses the [stations without a break that get corrected](#benchmark-on-simulated-networks)
+because their neighbors have breaks: the reference series of steps 2 and 4 still
+contain breaks of their own. After step 6 most of these are corrected, so a
+correction can be tested against better references:
+
+1. For each correction, take the original series with the station's *other*
+   corrections applied and test it against references from the corrected series of
+   all stations (not only the homogeneous ones).
+2. The correction is confirmed if the tests find a break, with `run_consensus` as
+   in the steps, within 2 years of it. Of a station's unconfirmed corrections the
+   one with the weakest signal is dropped, and the rest are tested again.
+3. The factors of the corrections that are left are estimated again, against the
+   same references. As in the steps, the values that a test left out to get past
+   [outliers near an end](#outlying-values-near-an-end) stay out, here for every
+   test that finds a break within those 2 years.
+4. All of this is repeated with the series as they are now until nothing is
+   dropped. The check only drops corrections, so this ends. The factors are those
+   of the last round, relative to the references as corrected before it.
+
+A correction that cannot be tested stays as it is. The check adds no break and
+moves none.
+
+A station that loses a correction is tested once more, with what is left, and
+labelled by the outcome: `H4` or `I4` without a correction, `HC4` or `IC4`
+(`HC5` or `IC5` if step 5 had tested it) with one. So `I4` here means that the
+check did not confirm the correction, but the series still shows a break, for
+example in another year. Other stations keep their label, and the re-test of
+step 6 (`63` in `detections_by_step`) still describes the series after step 6.
+
+The dropped corrections are listed, with the factors they had, in
+`StationResult.dropped_by_final_check`; in the `DetectionResult` their
+`DetectionRecord.final_check` is `"dropped"`, and `to_markdown()` marks them.
+
+`normalize()` does not run the check again. It filters the corrections that are
+left, by the test results of the step that found them and by their new factors. If
+it rejects one of two corrections of a station, it estimates the other without it.
+
+### Effect
+
+Simulated as in the [benchmark](#benchmark-on-simulated-networks), SNHT, 600
+networks per row (about 3,900 breaks with 10 stations, 2,000 with 5), without →
+with the check:
+
+| Networks of 10 stations | Breaks found | Break-free stations corrected | RMSE of broken series |
+|---|---|---|---|
+| difference, complete | 92 → 92 % | 21 → 8 % | 0.081 → 0.070 °C |
+| difference, with gaps | 90 → 89 % | 22 → 8 % | 0.095 → 0.082 °C |
+| ratio, complete | 91 → 91 % | 19 → 7 % | 2.27 → 2.03 % of the mean |
+| ratio, with gaps | 89 → 88 % | 20 → 8 % | 2.49 → 2.25 % of the mean |
+
+| Networks of 5 stations | Breaks found | Break-free stations corrected | RMSE of broken series |
+|---|---|---|---|
+| difference, complete | 87 → 85 % | 29 → 16 % | 0.128 → 0.112 °C |
+| difference, with gaps | 82 → 80 % | 31 → 17 % | 0.147 → 0.137 °C |
+| ratio, complete | 84 → 83 % | 30 → 20 % | 3.57 → 3.23 % of the mean |
+| ratio, with gaps | 80 → 78 % | 27 → 16 % | 3.96 → 3.65 % of the mean |
+
+In networks without any break, 3–4 % of the stations are corrected with or
+without the check.
+
+```bash
+uv run python -m benchmarks.procedure --final-check --networks 600
+uv run python -m benchmarks.procedure --final-check --networks 600 --stations 5
+```
+
+### Caveats
+
+- **It drops much of what is corrected in real data.** On the DWD annual data of
+  Saxony used in the test suite (December 2026), 44 temperature corrections become
+  18 (59 % fewer) and 151 precipitation corrections become 82 (46 % fewer).
+  Without a known truth there is no telling how many of the dropped ones were
+  real. 15 temperature and 33 precipitation stations are left uncorrected but
+  labelled `I4`.
+- Small networks gain less and lose more true breaks, see the second table.
+- Not measured: more than two breaks per station, century-long records, noise
+  that depends on the previous year, gradual changes, and other tests than SNHT.
+- `run()` takes longer: about 1.5 to 1.8 times as long on the DWD data.
+
 ## Correction
 
 Once breaks are detected, corrections are applied by `DetectionResult.normalize()`.
@@ -370,7 +453,8 @@ they are part of the reference series, so a break of a neighbor can show up in
 the Q-series of a station that has none. These corrections are mostly small (they
 add an error of 0.03–0.04 °C or 0.6–0.9 % on average over all break-free
 stations), but they are changes to series that were right. Few broken series end
-up further from the truth than before (0–1 %).
+up further from the truth than before (0–1 %). The optional
+[final check](#final-check) reduces these corrections.
 
 Other tests and consensus rules, all in difference mode with complete records.
 "All six" runs all tests with the given `run_consensus`; "skip" normalizes with
