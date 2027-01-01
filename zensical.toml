@@ -24,6 +24,8 @@ nav = [
 extra_javascript = ["https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js"]
 
 [project.theme]
+logo = "assets/mark.svg"
+favicon = "assets/favicon.svg"
 features = [
   "navigation.tabs",
   "navigation.sections",
