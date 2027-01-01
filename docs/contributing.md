@@ -45,6 +45,7 @@ network.
 ```bash
 uv run python -m benchmarks.procedure                            # the procedure on networks with known breaks
 uv run --with-editable . benchmarks/critical_values.py           # false-positive rates of the tests
+uv run --with-editable . benchmarks/run.py                       # run time for 50, 100 and 200 stations
 ```
 
 `tests/test_benchmark.py` is a small version of the first one and runs with the slow tests. See
