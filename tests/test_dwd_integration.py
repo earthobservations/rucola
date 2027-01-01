@@ -39,6 +39,7 @@ class _Scenario:
     expected_groups: dict[str, int]
     expected_corrections: int
     expected_final_check: int  # corrections left with final_check=True
+    expected_coverage: int  # corrections with target_neighbors_per_year=5
     min_factor: float
     max_factor: float
 
@@ -60,6 +61,7 @@ _PRECIPITATION = _Scenario(
     },
     expected_corrections=151,
     expected_final_check=82,
+    expected_coverage=203,
     min_factor=0.5,  # multiplicative; < 0.5 or > 2.0 is physically implausible
     max_factor=2.0,
 )
@@ -81,6 +83,7 @@ _TEMPERATURE = _Scenario(
     },
     expected_corrections=44,
     expected_final_check=18,
+    expected_coverage=51,
     min_factor=-10.0,  # additive °C offset; ±10°C is the physical plausibility bound
     max_factor=10.0,
 )
@@ -124,6 +127,12 @@ def _run_scenario(scenario: _Scenario) -> None:
     left = sum(len(d.corrections) for d in checked.station_detections.values())
     assert abs(left - scenario.expected_final_check) <= _CORRECTION_TOLERANCE, (
         f"Expected ~{scenario.expected_final_check} corrections after the final check, got {left}"
+    )
+
+    covered = r.run(rucola.RunConfig(mode=scenario.mode, target_neighbors_per_year=5))
+    found = sum(len(d.corrections) for d in covered.station_detections.values())
+    assert abs(found - scenario.expected_coverage) <= _CORRECTION_TOLERANCE, (
+        f"Expected ~{scenario.expected_coverage} corrections with more neighbors for gaps, got {found}"
     )
 
     max_year: int = values.select(pl.col("date").dt.year().max()).item()

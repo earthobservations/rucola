@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import random
+from dataclasses import replace
 from datetime import date
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+from unittest.mock import ANY
 
 import polars as pl
 import pytest
@@ -25,6 +27,7 @@ from rucola._homogeneity import TestResult
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+    from pathlib import Path
 
 pytestmark = pytest.mark.unit
 
@@ -332,6 +335,7 @@ def test_identical_neighbors_tie_in_long_records() -> None:
         {"max_distance_km": 4.0, "min_correlation": -1.0},
         {"max_neighbors": 2, "allowed_ids": {"S0", "S2", "S3", "S5", "copy"}},
         {"min_neighbors": 4},
+        {"max_neighbors": 2, "target_neighbors_per_year": 5},
     ],
 )
 def test_cached_and_uncached_selection_agree(method: CorrelationMethod, options: dict) -> None:
@@ -379,6 +383,9 @@ def test_cached_and_uncached_selection_agree(method: CorrelationMethod, options:
         ({"min_overlap_years": 10.5}, "min_overlap_years"),
         ({"min_neighbors": 0}, "min_neighbors"),
         ({"min_neighbors": 11}, "min_neighbors"),
+        ({"target_neighbors_per_year": -1}, "target_neighbors_per_year"),
+        ({"target_neighbors_per_year": 2.5}, "target_neighbors_per_year"),
+        ({"target_neighbors_per_year": None}, "target_neighbors_per_year"),
     ],
 )
 def test_invalid_neighbor_options_raise(rucola_instance: rucola.Rucola, options: dict, match: str) -> None:
@@ -676,3 +683,147 @@ def test_step_4_tests_stations_that_step_2_could_not(
 
     assert sorted(s3.neighbors_by_step) == [_STEP_4]
     assert s3.group == "H4"
+
+
+# ── target_neighbors_per_year ───────────────────────────────────────────────
+
+# Correlation with candidate A and the years with data, best correlated first but not in column order
+_RANKED: dict[str, tuple[float, range]] = {
+    "late1": (0.9, range(2005, 2010)),
+    "late2": (0.89, range(2005, 2010)),
+    "late3": (0.85, range(2005, 2010)),
+    "early1": (0.8, range(2000, 2005)),
+    "early2": (0.7, range(2000, 2003)),
+}
+_ALL_YEARS = range(2000, 2010)
+
+
+def _covering(
+    options: dict[str, Any],
+    ranked: Mapping[str, tuple[float, range]] = _RANKED,
+    candidate: range = _ALL_YEARS,
+    years: range = _ALL_YEARS,
+) -> list[str]:
+    """Return the neighbors of A for given correlations; of the values, only which exist counts."""
+    series = {"A": dict.fromkeys(candidate, 1.0)}
+    series |= {sid: dict.fromkeys(ranked[sid][1], 1.0) for sid in sorted(ranked)}
+    corr_cache = {"A": {sid: corr for sid, (corr, _) in ranked.items()}}
+    kwargs: dict[str, Any] = {"max_neighbors": 2} | options
+    found = select_neighbors(
+        "A",
+        _rucola(series).stations,
+        _wide(series, list(years)),
+        corr_cache=corr_cache,
+        **kwargs,
+    )
+    return [n.station_id for n in found]
+
+
+@pytest.mark.parametrize(
+    ("target", "added"),
+    [
+        (0, []),
+        (1, ["early1"]),  # late3 fills no gap; with early1 none is left for early2
+        (2, ["early1", "early2"]),
+        (3, ["late3", "early1", "early2"]),  # listed in the order of the correlation
+        (100, ["late3", "early1", "early2"]),  # more than there are
+    ],
+)
+def test_neighbors_are_added_for_years_with_too_few(target: int, added: list[str]) -> None:
+    """The best correlated are kept, and stations are added for the years that have too few."""
+    assert _covering({"target_neighbors_per_year": target}) == ["late1", "late2", *added]
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        # Only the candidate's own years count
+        ({"candidate": range(2005, 2010)}, ["late1", "late2"]),
+        # Those of the part that is tested, as in step 6
+        ({"years": range(2003, 2010)}, ["late1", "late2", "early1"]),
+        # Nothing to add for the gap
+        ({"ranked": {s: v for s, v in _RANKED.items() if s.startswith("late")}}, ["late1", "late2"]),
+        # The best correlated cover every year
+        ({"ranked": _RANKED | {"late1": (0.9, _ALL_YEARS)}}, ["late1", "late2"]),
+        # Of equally correlated stations the first column is taken, as everywhere
+        ({"ranked": _RANKED | {"also": (0.8, range(2000, 2005))}}, ["late1", "late2", "also"]),
+    ],
+)
+def test_which_years_and_stations_count_for_the_target(changes: dict, expected: list[str]) -> None:
+    """Only stations that fill a year of the candidate that has too few are added."""
+    assert _covering({"target_neighbors_per_year": 1}, **changes) == expected
+
+
+def test_added_neighbors_meet_the_minimum_correlation() -> None:
+    """A station below min_correlation is not added, whatever the gap."""
+    options = {"target_neighbors_per_year": 5, "min_correlation": 0.75}
+
+    assert _covering(options) == ["late1", "late2", "late3", "early1"]
+
+
+def _late_network() -> dict[str, Series]:
+    """Candidate X with a break in 1970; its three best neighbors start in 1980, four weaker ones cover all."""
+    rng = random.Random(11)
+    regional = {y: rng.gauss(0, 1) for y in _YEARS}
+
+    def station(noise: float, first_year: int = 1950) -> Series:
+        return {y: 10 + regional[y] + rng.gauss(0, noise) for y in _YEARS if y >= first_year}
+
+    series = {f"late{i}": station(0.1, 1980) for i in range(3)}
+    series |= {f"early{i}": station(0.2) for i in range(4)}
+    series["X"] = {y: v - 2 * (y < _EARLIER) for y, v in station(0.1).items()}
+    return series
+
+
+def test_run_adds_neighbors_where_records_start_late() -> None:
+    """A break before the best neighbors start is found with stations added for those years."""
+    data = _rucola(_late_network())
+    config = rucola.RunConfig(mode="difference", max_neighbors=3, target_neighbors_per_year=2)
+    off = data.run(rucola.RunConfig(mode="difference", max_neighbors=3))
+
+    result = data.run(config)
+
+    assert _used(off, "X", 1) == ["late0", "late1", "late2"]
+    assert _used(result, "X", 1) == ["early2", "early3", "late0", "late1", "late2"]
+    (correction,) = result.station_detections["X"].corrections
+    assert correction.break_year == _EARLIER
+    assert correction.factor == pytest.approx(2, abs=0.3)
+    assert not off.station_detections["X"].corrections
+    # The predicate counts the added stations too
+    counted = rucola.NormalizationConfig(predicate=rucola.NeighborCountAbove(4))
+    assert result.normalize(counted).station_results["X"].corrections
+    # The final check and stability() choose neighbors in the same way
+    checked = data.run(replace(config, final_check=True))
+    assert checked.station_detections["X"].corrections == [correction]
+    shares = data.stability(config, n_subsets=3, drop=0.1)
+    assert shares.filter(pl.col("station_id") == "X")["break_year"].to_list() == [_EARLIER]
+
+
+def test_target_is_off_by_default_and_changes_nothing_with_complete_records(
+    rucola_instance: rucola.Rucola,
+) -> None:
+    """With records that all cover the same years, there is no year to add a station for."""
+    assert rucola.RunConfig().target_neighbors_per_year == 0
+    config = rucola.RunConfig(max_neighbors=3, min_correlation=0.0)
+
+    complete = rucola_instance.run(config)
+    covered = rucola_instance.run(replace(config, target_neighbors_per_year=3))
+
+    assert covered.station_detections == complete.station_detections
+
+
+def test_target_is_saved_with_the_result(tmp_path: Path) -> None:
+    """The option survives JSON, and configurations saved without it have it off."""
+    config = rucola.RunConfig(mode="difference", max_neighbors=3, target_neighbors_per_year=2)
+    assert rucola.RunConfig.from_dict(json.loads(json.dumps(config.to_dict()))) == replace(config, tests=ANY)
+    older = {k: v for k, v in config.to_dict().items() if k != "target_neighbors_per_year"}
+    assert rucola.RunConfig.from_dict(older).target_neighbors_per_year == 0
+
+    result = _rucola(_late_network()).run(config)
+    result.to_json(tmp_path / "result.json")
+    loaded = rucola.DetectionResult.from_json(tmp_path / "result.json")
+
+    assert loaded.run_config == result.run_config
+    assert loaded.run_config is not None
+    assert loaded.run_config["target_neighbors_per_year"] == config.target_neighbors_per_year
+    assert loaded.station_detections == result.station_detections

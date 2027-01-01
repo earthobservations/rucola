@@ -84,8 +84,9 @@ with a trend of its own still leaves small steps where it starts or ends.
 
 ## Reference station selection
 
-For each candidate station, up to `max_neighbors` reference stations are
-selected from the pool of available stations based on:
+For each candidate station, up to `max_neighbors` reference stations (more with
+[`target_neighbors_per_year`](#years-with-few-neighbors)) are selected from the
+pool of available stations based on:
 
 1. **Pearson correlation** — only stations with correlation ≥ `min_correlation`
    (default 0.5) over at least `min_overlap_years` (default 10) overlapping
@@ -113,6 +114,81 @@ every year.
 
 A station is tested only if at least `min_neighbors` (default 1) stations
 qualify.
+
+### Years with few neighbors
+
+Where records have gaps or start late, the `max_neighbors` best correlated
+stations can all be missing in some years of the candidate, so that its early
+years are compared with few stations or none.
+`RunConfig(target_neighbors_per_year=5)` adds stations for those years. It is
+**off by default (0) and not part of González-Rouco et al. (2001)**, who used
+"between 5 and 10" references and filled some gaps from other stations first.
+
+1. The `max_neighbors` best correlated stations are chosen, as without it.
+2. Going on down the ranking, a station is added if it has a value in a year of
+   the candidate in which fewer than `target_neighbors_per_year` chosen stations
+   have one.
+
+Added stations meet the same conditions as the others (`min_correlation`,
+`min_overlap_years`, `max_distance_km` and the group of the step) and are
+weighted by $r^2$ like them. Only years in which the candidate has a value count,
+and where step 6 tests a part of the record, only those of the part. With
+`first_difference`, too, it is the annual values that count, as the reference is
+built from them. The number is a target, not a requirement: a year that cannot
+reach it keeps what there is, and no station is left untested because of it.
+`min_neighbors` is something else: a station with fewer qualifying neighbors in
+total is not tested.
+
+With complete records and a target of at most `max_neighbors`, the option changes
+nothing; a higher target adds stations there, too. How it does with gaps was
+studied with SNHT on simulated networks, with 10 neighbors and a target of 5.
+Each cell gives the breaks found / break-free stations corrected / error of the
+broken stations (RMSE, °C or % of the mean):
+
+| | 10 neighbors | 20 neighbors | 10, target 5 |
+|---|---|---|---|
+| Temperature, 9 kinds of networks | 46 % / 25 % / 0.22 | 55 % / 23 % / 0.14 | 58 % / 23 % / 0.13 |
+| Precipitation, positions and gaps of the DWD stations | 54 % / 11 % / 7.8 | 75 % / 7 % / 5.8 | 88 % / 7 % / 3.8 |
+| Precipitation, poor or difficult networks | 22 % / 18 % / 6.3 | 25 % / 13 % / 5.3 | 26 % / 10 % / 5.2 |
+| Temperature, with `final_check` | 31 % / 5 % / 0.29 | 45 % / 4 % / 0.19 | 53 % / 6 % / 0.14 |
+| Precipitation (DWD), with `final_check` | 37 % / 4 % / 9.3 | 60 % / 3 % / 6.9 | 85 % / 2 % / 2.9 |
+
+On the DWD data of Saxony (temperature / precipitation), where the truth is not
+known:
+
+| | 10 neighbors | 20 neighbors | 10, target 5 |
+|---|---|---|---|
+| Corrections | 44 / 151 | 56 / 163 | 51 / 203 |
+| Corrections with `final_check` | 18 / 82 | 34 / 99 | 33 / 134 |
+| Station years with at least 3 neighbors | 77 % / 77 % | 90 % / 87 % | 99 % / 100 % |
+| Neighbors per station, mean (most) | 10 / 10 (10 / 10) | 20 / 20 (20 / 20) | 18 / 22 (33 / 64) |
+| Stations that change when 10 % are left out | 39 % / 20 % | 33 % / 17 % | 26 % / 15 % |
+
+Compared with 10 neighbors, 33 of 51 temperature and 145 of 311 precipitation
+stations get another number of corrections or a break year that moves by more
+than 2 years.
+
+**When to use it:** many records with gaps, late starts or early ends, in a dense
+network with many well correlated stations.
+
+**When not to:**
+
+- Few good neighbors: in simulated networks of 18 stations, 38 % instead of 21 %
+  of the break-free stations were corrected, without clearly more breaks found.
+  `max_neighbors=20` did the same.
+- Trends that differ between regions: with `final_check`, 18 % instead of 9 % of
+  the break-free stations were corrected.
+- A change common to 60 % of a region: 49 % instead of 31 % of the break-free
+  stations were corrected.
+
+Runs take longer, about twice as long on the DWD precipitation data. Added
+stations can share few years with the other references, which is the
+[limit of short overlaps](#reference-stations-with-records-of-different-length). Several tests, other tests than
+SNHT, monthly data, `first_difference`, `max_distance_km` and other regions were
+not studied. The figures come from the
+[study in issue #79](https://github.com/earthobservations/rucola/issues/79), not
+from the benchmark of this repository, whose networks of 10 stations cannot show
+the effect.
 
 ## Statistical tests
 
@@ -442,7 +518,9 @@ a single break.
 ### More neighbors
 
 Where records have gaps, the 10 best correlated neighbors often do not cover the
-early years, and `RunConfig(max_neighbors=20)` can help:
+early years, and `RunConfig(max_neighbors=20)` can help. The figures below are
+from a first study, whose simulations differ from those under
+[years with few neighbors](#years-with-few-neighbors):
 
 | | `max_neighbors=10` | 20 | 40 |
 |---|---|---|---|
@@ -450,10 +528,13 @@ early years, and `RunConfig(max_neighbors=20)` can help:
 | Simulated temperature: breaks found / break-free stations corrected | 63 / 25 % | 90 / 13 % | 98 / 18 % |
 | Simulated precipitation: breaks found / break-free stations corrected | 61 / 11 % | 78 / 8 % | 86 / 8 % |
 
-Runs take 1.3 to 1.8 times as long with 20 and about 2.7 times with 40. Which
-number or choice of neighbors is best is open
-([issue #79](https://github.com/earthobservations/rucola/issues/79)). All figures
-of this section are for SNHT alone on annual data of one region.
+Runs take 1.3 to 1.8 times as long with 20 and about 2.7 times with 40. A later
+comparison found that
+[`target_neighbors_per_year=5`](#years-with-few-neighbors), which adds stations
+only for the years that lack them, finds more breaks than 20 neighbors, but has
+the same risk in small networks. No choice is best for all data, so the default
+stays at 10 neighbors. All figures of this section are for SNHT alone on annual
+data of one region.
 
 ## Correction
 
