@@ -354,6 +354,7 @@ def test_stars_minimum_regime_length_prevents_double_detection() -> None:
 _NULL_SERIES = 2000
 _RATE_BOUNDS = (0.035, 0.065)  # alpha = 0.05 ± 3 standard errors
 _STARS_RATE_BOUNDS = (0.12, 0.18)  # documented rate for l=10 and 100 years
+_PETTITT_RATE_BOUNDS = (0.01, 0.045)  # about 0.02 to 0.033, ± 3 standard errors
 
 
 def _rejection_rate(test: HomogenizationTest, n: int) -> float:
@@ -373,6 +374,13 @@ def test_false_positive_rate_close_to_alpha(test_cls: type[HomogenizationTest], 
     """Without the edge guard, about alpha = 5 % of homogeneous series are flagged."""
     rate = _rejection_rate(test_cls(min_years_from_end=0), n)
     assert _RATE_BOUNDS[0] <= rate <= _RATE_BOUNDS[1]
+
+
+@pytest.mark.parametrize("n", [20, 100])
+def test_pettitt_false_positive_rate_is_below_alpha(n: int) -> None:
+    """Pettitt's approximation of the p-value is conservative: fewer than alpha = 5 % are flagged."""
+    rate = _rejection_rate(PettittTest(min_years_from_end=0), n)
+    assert _PETTITT_RATE_BOUNDS[0] <= rate <= _PETTITT_RATE_BOUNDS[1]
 
 
 @pytest.mark.parametrize("alpha", [0.2, 0.01])

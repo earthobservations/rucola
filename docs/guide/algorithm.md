@@ -330,6 +330,64 @@ $$T_t^{\text{corr}} = T_t + f_{\text{diff}}, \quad t < t_{\text{break}}$$
 
 In both modes the values from the break year onwards are left unchanged.
 
+## Benchmark on simulated networks
+
+`benchmarks/procedure.py` runs the whole procedure on simulated station networks
+with known breaks, for every test and consensus rule:
+
+```bash
+uv run python -m benchmarks.procedure
+```
+
+Each network has 10 stations with 60 years of annual values: a regional signal
+that all share, a spatially correlated local part and noise of each station. Half
+of the stations have breaks, 30 % of those two; sizes are 0.3–1.0 °C
+(difference mode) or factors of e^0.08 to e^0.25 (ratio mode), and breaks lie at
+least 7 years from the ends and 10 from each other. "With gaps" adds a common
+trend, later starts, earlier ends and missing years. A break counts as found if
+a correction lies within 2 years of it. The true series is the one at the level
+of the last segment, and no constant offset is removed from the errors.
+
+With the default SNHT, 60 networks per row (about 390 breaks):
+
+| Networks | Breaks found | Break-free stations corrected | RMSE of broken series, raw → corrected |
+|---|---|---|---|
+| difference, complete | 92 % | 23 % | 0.51 → 0.08 °C |
+| difference, with gaps | 90 % | 18 % | 0.50 → 0.09 °C |
+| ratio, complete | 88 % | 21 % | 12.6 → 2.4 % of the mean |
+| ratio, with gaps | 87 % | 14 % | 12.5 → 2.4 % of the mean |
+
+**Stations without a break are often corrected too.** In the scenario
+"no-breaks", where no station has a break, SNHT corrects 3–4 % of the stations,
+about what `alpha=0.05` with the edge guard leads to expect. With breaks in half
+of the stations it is 14–23 %. The main cause is the breaks in the neighbors:
+they are part of the reference series, so a break of a neighbor can show up in
+the Q-series of a station that has none. These corrections are mostly small (they
+add an error of 0.03–0.04 °C or 0.6–0.9 % on average over all break-free
+stations), but they are changes to series that were right. Few broken series end
+up further from the truth than before (0–1 %).
+
+Other tests and consensus rules, all in difference mode with complete records.
+"All six" runs all tests with the given `run_consensus`; "skip" normalizes with
+the same `consensus` and `tiebreak="skip"` instead of the default normalization.
+
+| Rule | Breaks found | Break-free stations corrected | RMSE of broken series | Stations corrected in networks without breaks |
+|---|---|---|---|---|
+| SNHT or Worsley alone | 92 % | 23 % | 0.08 °C | 4 % |
+| Easterling–Peterson alone | 85 % | 9 % | 0.09 °C | 4 % |
+| Buishand alone | 84 % | 21 % | 0.10 °C | 6 % |
+| STARS alone | 79 % | 26 % | 0.14 °C | 11 % |
+| Pettitt alone | 76 % | 18 % | 0.12 °C | 2 % |
+| All six, `"any"` | 90 % | 37 % | 0.09 °C | 17 % |
+| All six, `"any"`, skip | 73 % | 24 % | 0.17 °C | 16 % |
+| All six, `"majority"` | 89 % | 14 % | 0.08 °C | 2 % |
+| All six, `"majority"`, skip | 70 % | 6 % | 0.17 °C | 1 % |
+| All six, `"unanimous"` | 75 % | 3 % | 0.13 °C | 0 % |
+| All six, `"unanimous"`, skip | 58 % | 1 % | 0.22 °C | 0 % |
+
+These numbers describe this simulation, with a shared signal and independent
+noise from year to year; real networks can be harder.
+
 ## References
 
 - González-Rouco et al. (2001), *J. Climate* 14(5):964–978. [doi:10.1175/1520-0442(2001)014<0964:QCAHOP>2.0.CO;2](https://doi.org/10.1175/1520-0442(2001)014<0964:QCAHOP>2.0.CO;2)
