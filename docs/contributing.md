@@ -40,6 +40,16 @@ pull requests that change `src/`, the integration tests or that workflow. This c
 for merging: a failure can come from your change, but also from DWD revising its data or from the
 network.
 
+## Benchmarks
+
+```bash
+uv run python -m benchmarks.procedure                            # the procedure on networks with known breaks
+uv run --with-editable . benchmarks/critical_values.py           # false-positive rates of the tests
+```
+
+`tests/test_benchmark.py` is a small version of the first one and runs with the slow tests. See
+[the benchmark results](guide/algorithm.md#benchmark-on-simulated-networks).
+
 ## Security and hygiene
 
 ```bash

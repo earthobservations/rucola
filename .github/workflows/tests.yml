@@ -36,6 +36,7 @@ jobs:
             src:
               - 'src/**'
               - 'tests/**'
+              - 'benchmarks/**'
               - 'pyproject.toml'
               - 'uv.lock'
               # tests/test_readme.py runs the code blocks of these files

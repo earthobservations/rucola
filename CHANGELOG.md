@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `winsorize_outliers(wet_threshold=...)`.
 - `RunConfig(correlation_method="first_difference")` to select and weight reference stations by the correlation of year-to-year changes (default `"raw"`), `RunConfig.min_overlap_years` (default 10) and `RunConfig.min_neighbors` (default 1).
 - Documentation: a daily-data-to-homogenized-series example.
+- Documentation: how well the procedure finds and corrects breaks in simulated networks, including how often it corrects stations without a break (`benchmarks/procedure.py`).
 - Python 3.15 support.
 - Project links (documentation, repository, issues, changelog) and more keywords and classifiers in the package metadata, shown on PyPI from the next release.
 - `p_value(test_result)`: a p-value comparable between tests (all built-in tests but STARS), `RunConfig(rank_by="p_value")` to take the break year from the test with the smallest one, and `RunConfig(break_window_years=...)` to make tests agree on the year during detection. Both options are off by default. Ranking by p-value is mostly less accurate at locating breaks (see the normalization guide).

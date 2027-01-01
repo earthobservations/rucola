@@ -34,6 +34,7 @@ jobs:
             src:
               - 'src/**'
               - 'tests/**'
+              - 'benchmarks/**'
               - 'pyproject.toml'
               - 'uv.lock'
 
