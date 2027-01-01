@@ -667,6 +667,56 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#stability-of-the-breaks" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Stability of the breaks
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Stability of the breaks">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-to-check" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How to check
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-to-read-the-share" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How to read the share
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#more-neighbors" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        More neighbors
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#correction" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1241,6 +1291,56 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#stability-of-the-breaks" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Stability of the breaks
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Stability of the breaks">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-to-check" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How to check
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#how-to-read-the-share" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How to read the share
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#more-neighbors" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        More neighbors
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#correction" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1790,6 +1890,165 @@ without the check.</p>
   that depends on the previous year, gradual changes, and other tests than SNHT.</li>
 <li><code>run()</code> takes longer: about 1.5 to 1.8 times as long on the DWD data.</li>
 </ul>
+<h2 id="stability-of-the-breaks">Stability of the breaks<a class="headerlink" href="#stability-of-the-breaks" title="Permanent link">&para;</a></h2>
+<p><strong>A single break year is often uncertain.</strong> The result depends on which stations
+are in the network: a station's neighbors decide its reference series, and
+changes spread through the corrections and groups of other stations. On the DWD
+annual data of Saxony used in the test suite (SNHT, defaults, January 2027),
+where "changed" means another number of breaks or a break year moved by more
+than 2 years:</p>
+<table>
+<thead>
+<tr>
+<th>DWD annual data</th>
+<th>Temperature</th>
+<th>Precipitation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Stations that change when 10 % of the stations are left out</td>
+<td>44 %</td>
+<td>25 %</td>
+</tr>
+<tr>
+<td>Breaks of the full run not found again</td>
+<td>35 %</td>
+<td>37 %</td>
+</tr>
+<tr>
+<td>Stations that change when a single station is left out, on average</td>
+<td>13 of 51</td>
+<td>7 of 311</td>
+</tr>
+</tbody>
+</table>
+<p>When a single station is left out, more than half of the changes are at stations
+that never used it as a neighbor. Breaks whose test statistic is barely above the critical value
+are the least stable.</p>
+<h3 id="how-to-check">How to check<a class="headerlink" href="#how-to-check" title="Permanent link">&para;</a></h3>
+<p><code>Rucola.stability()</code> repeats the run on random subsets of the stations and
+reports for each correction of <code>run()</code> the share of subsets in which it returns:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">rucola</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">data</span> <span class="o">=</span> <span class="n">rucola</span><span class="o">.</span><span class="n">Rucola</span><span class="o">.</span><span class="n">from_csv</span><span class="p">(</span><span class="s2">&quot;values.csv&quot;</span><span class="p">,</span> <span class="s2">&quot;stations.csv&quot;</span><span class="p">)</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">config</span> <span class="o">=</span> <span class="n">rucola</span><span class="o">.</span><span class="n">RunConfig</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">&quot;difference&quot;</span><span class="p">)</span>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="n">stability</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">stability</span><span class="p">(</span><span class="n">config</span><span class="p">)</span>  <span class="c1"># 21 runs: all stations and 20 subsets</span>
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="nb">print</span><span class="p">(</span><span class="n">stability</span><span class="o">.</span><span class="n">sort</span><span class="p">(</span><span class="s2">&quot;share&quot;</span><span class="p">))</span>  <span class="c1"># station_id, break_year, factor, share, n_subsets</span>
+</code></pre></div>
+<ul>
+<li>Each subset leaves out 10 % of the stations (<code>drop</code>), at least one.</li>
+<li>A station is only counted in the subsets that contain it; <code>n_subsets</code> says how
+  many these are. Where the station cannot be tested, its breaks do not return.</li>
+<li>A break returns if the station has a correction within 2 years of it
+  (<code>window</code>). The size of the correction is not compared, and of two close breaks
+  each needs its own correction.</li>
+<li>Only the breaks of the run on all stations are listed, not those that appear
+  only in subsets.</li>
+<li>The run takes about <code>n_subsets + 1</code> times as long as <code>run()</code>.</li>
+</ul>
+<h3 id="how-to-read-the-share">How to read the share<a class="headerlink" href="#how-to-read-the-share" title="Permanent link">&para;</a></h3>
+<p>A low share says that the break depends on a few stations being there. Share of
+corrections that are real in simulated networks with the positions and gaps of
+the DWD stations, with simple breaks or a difficult mix (many small breaks,
+gradual changes, dependence from year to year, uneven noise):</p>
+<table>
+<thead>
+<tr>
+<th>Returns in</th>
+<th>&lt; 25 %</th>
+<th>25–50 %</th>
+<th>50–75 %</th>
+<th>75–90 %</th>
+<th>≥ 90 %</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Temperature, simple breaks</td>
+<td>2 %</td>
+<td>11 %</td>
+<td>32 %</td>
+<td>54 %</td>
+<td>97 %</td>
+</tr>
+<tr>
+<td>Temperature, difficult mix</td>
+<td>31 %</td>
+<td>52 %</td>
+<td>67 %</td>
+<td>78 %</td>
+<td>93 %</td>
+</tr>
+<tr>
+<td>Precipitation, simple breaks</td>
+<td>11 %</td>
+<td>35 %</td>
+<td>53 %</td>
+<td>75 %</td>
+<td>94 %</td>
+</tr>
+<tr>
+<td>Precipitation, difficult mix</td>
+<td>34 %</td>
+<td>35 %</td>
+<td>49 %</td>
+<td>62 %</td>
+<td>78 %</td>
+</tr>
+</tbody>
+</table>
+<p>The share separates real from false corrections better than the strength of the
+test signal, but <strong>a high share is no proof</strong>. A false correction caused by a
+neighbor's break can be stable too: leaving out 10 % of the stations keeps most
+neighbors, and with them what is wrong with them. In small networks this is
+common: with 10 stations (simulated, difference mode), false corrections returned
+in 70 % of the subsets on average, and of the corrections that returned in 75 to
+90 % only about a third were real. The shares in real data need not mean the same as in these
+simulations.</p>
+<p>With 20 subsets the share is itself rough. On the DWD data, its standard
+deviation between seeds is 0.08 (temperature) and 0.09 (precipitation) on
+average, and about 0.11 for breaks that return in a quarter to three quarters of
+the subsets. Between two seeds, one break in ten differs by more than 0.22 to
+0.24. Use <code>n_subsets=100</code>, which takes about five times as long, before acting on
+a single break.</p>
+<h3 id="more-neighbors">More neighbors<a class="headerlink" href="#more-neighbors" title="Permanent link">&para;</a></h3>
+<p>Where records have gaps, the 10 best correlated neighbors often do not cover the
+early years, and <code>RunConfig(max_neighbors=20)</code> can help:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th><code>max_neighbors=10</code></th>
+<th>20</th>
+<th>40</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DWD stations that change, temperature / precipitation</td>
+<td>44 / 25 %</td>
+<td>37 / 21 %</td>
+<td>37 / 18 %</td>
+</tr>
+<tr>
+<td>Simulated temperature: breaks found / break-free stations corrected</td>
+<td>63 / 25 %</td>
+<td>90 / 13 %</td>
+<td>98 / 18 %</td>
+</tr>
+<tr>
+<td>Simulated precipitation: breaks found / break-free stations corrected</td>
+<td>61 / 11 %</td>
+<td>78 / 8 %</td>
+<td>86 / 8 %</td>
+</tr>
+</tbody>
+</table>
+<p>Runs take 1.3 to 1.8 times as long with 20 and about 2.7 times with 40. Which
+number or choice of neighbors is best is open
+(<a href="https://github.com/earthobservations/rucola/issues/79">issue #79</a>). All figures
+of this section are for SNHT alone on annual data of one region.</p>
 <h2 id="correction">Correction<a class="headerlink" href="#correction" title="Permanent link">&para;</a></h2>
 <p>Once breaks are detected, corrections are applied by <code>DetectionResult.normalize()</code>.
 The <code>NormalizationConfig</code> controls:</p>
@@ -1831,7 +2090,7 @@ before the break:</p>
 <h2 id="benchmark-on-simulated-networks">Benchmark on simulated networks<a class="headerlink" href="#benchmark-on-simulated-networks" title="Permanent link">&para;</a></h2>
 <p><code>benchmarks/procedure.py</code> runs the whole procedure on simulated station networks
 with known breaks, for every test and consensus rule:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>benchmarks.procedure
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>benchmarks.procedure
 </code></pre></div>
 <p>Each network has 10 stations with 60 years of annual values: a regional signal
 that all share, a spatially correlated local part and noise of each station. Half

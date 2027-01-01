@@ -1044,6 +1044,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 <li><code>to_dict</code> / <code>from_dict</code> for <code>RunConfig</code> and <code>NormalizationConfig</code>. Results now store the configurations and rucola versions that produced them, and <code>DetectionRecord.q_series</code> the Q-series of each applied break. Saved results from 0.1.0 still load.</li>
 <li><code>RunConfig(final_check=True)</code> tests every correction again after the six steps, drops the unconfirmed ones (listed in <code>StationResult.dropped_by_final_check</code>) and estimates the others again. Off by default and not part of the paper: it corrects far fewer stations without a break, but also drops many corrections in real data (see the algorithm guide).</li>
 <li>rucola has a logo: a rucola leaf with a step in its vein, like a series with a break.</li>
+<li><code>Rucola.stability()</code> repeats the run on random subsets of the stations and reports the share in which each break returns, as single break years are often uncertain (see the algorithm guide).</li>
 </ul>
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
 <ul>
