@@ -1,10 +1,15 @@
 import math
+import operator
 from dataclasses import dataclass
+from itertools import compress
 from typing import Literal, get_args
 
 import polars as pl
 
 _NEAR_ZERO = 1e-12
+# A series whose range is this small relative to its values is constant: rounding
+# (of means or differences, also in single precision) is all that differs.
+_CONSTANT_TOL = 1e-6
 
 # All valid group labels produced by the 6-step procedure.
 GroupLabel = Literal[
@@ -83,10 +88,44 @@ def _first_differences(annual_wide: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def _years_with_value(series: pl.Series) -> int:
+def _years_with_value(values: list[float | None]) -> int:
     """Return an integer with one bit set for every row that has a value."""
     # One byte per row, 0 or 1, so that & and bit_count() work on whole records
-    return int.from_bytes(bytes(series.is_not_null().to_list()))
+    return int.from_bytes(bytes(v is not None for v in values))
+
+
+def _possibly_constant(values: list[float | None], levels: list[float | None], min_years: int) -> bool:
+    """Whether a series may be constant over ``min_years`` or more of its values.
+
+    ``levels`` are the values the series was derived from, which set the size of
+    the rounding errors. No such series is missed: its constant values lie within
+    ``_CONSTANT_TOL`` times the largest level, so ``min_years`` neighbors in
+    sorted order do.
+    """
+    ordered = sorted(v for v in values if v is not None and not math.isnan(v))
+    step = max(min_years, 1) - 1
+    if len(ordered) <= step:
+        return False
+    scale = max(abs(v) for v in levels if v is not None and not math.isnan(v))
+    return min(map(operator.sub, ordered[step:], ordered)) <= _CONSTANT_TOL * scale
+
+
+def _magnitudes(levels: list[float | None], method: CorrelationMethod) -> list[float]:
+    """Return the size of the numbers behind each row, for ``_is_constant``."""
+    magnitudes = [0.0 if v is None else abs(v) for v in levels]
+    if method == "first_difference":  # a difference is as exact as the larger of its two values
+        return [max(pair) for pair in zip(magnitudes, [0.0, *magnitudes[:-1]], strict=True)]
+    return magnitudes
+
+
+def _is_constant(values: list[float | None], magnitudes: list[float], years: int) -> bool:
+    """Whether a series is constant, up to rounding, over ``years``.
+
+    ``years`` is a bit set from ``_years_with_value``, of rows that all have a value.
+    """
+    rows = years.to_bytes(len(values))
+    shared = list(compress(values, rows))
+    return max(shared) - min(shared) <= _CONSTANT_TOL * max(compress(magnitudes, rows))
 
 
 def build_correlation_cache(
@@ -100,7 +139,9 @@ def build_correlation_cache(
     Only pairs with at least ``min_overlap_years`` jointly non-null observations
     are included. With ``method="first_difference"`` the year-to-year differences
     are correlated instead of the values, and the overlap is counted in
-    differences. Call once per step (the corrected series changes each step).
+    differences. A pair has no correlation if either series is constant, up to
+    rounding, over the years (or differences) both have.
+    Call once per step (the corrected series changes each step).
     With ``for_ids`` only the correlations of these stations are computed, each
     still with all other stations.
     """
@@ -108,10 +149,16 @@ def build_correlation_cache(
     if not station_cols:
         return {}
 
-    if method == "first_difference":
-        annual_wide = _first_differences(annual_wide)
-    sub = annual_wide.select(station_cols)
-    present = {sid: _years_with_value(sub[sid]) for sid in station_cols}
+    series = _first_differences(annual_wide) if method == "first_difference" else annual_wide
+    sub = series.select(station_cols)
+    present: dict[str, int] = {}
+    constant: dict[str, tuple[list[float | None], list[float]]] = {}  # only the series that may be
+    for sid in station_cols:
+        values = sub[sid].to_list()
+        levels = values if method == "raw" else annual_wide[sid].to_list()
+        present[sid] = _years_with_value(values)
+        if _possibly_constant(values, levels, min_overlap_years):
+            constant[sid] = (values, _magnitudes(levels, method))
     cache: dict[str, dict[str, float]] = {sid: {} for sid in (station_cols if for_ids is None else for_ids)}
 
     for sid_a, found in cache.items():
@@ -124,7 +171,11 @@ def build_correlation_cache(
         # comes first, as pl.corr(a, b) and pl.corr(b, a) can differ in the last bits.
         row = sub.select(pl.concat_list(pl.corr(pl.col(sid_a), pl.col(others)))).item()
         for sid_b, v in zip(others, row, strict=True):
-            if v is None or math.isnan(v) or (present[sid_a] & present[sid_b]).bit_count() < min_overlap_years:
+            shared = present[sid_a] & present[sid_b]
+            if v is None or math.isnan(v) or shared.bit_count() < min_overlap_years:
+                continue
+            # pl.corr of a constant series is rounding noise, often exactly 1 or -1
+            if any(s in constant and _is_constant(*constant[s], shared) for s in (sid_a, sid_b)):
                 continue
             found[sid_b] = v
 
@@ -187,10 +238,9 @@ def select_neighbors(  # noqa: C901, PLR0912, PLR0913
                 continue
             neighbors.append(NeighborInfo(sid, dist, corr, weight=corr**2))
     else:
-        # Slow path: original per-pair computation (fallback / no-cache case)
+        # Slow path: one pair at a time (fallback / no-cache case)
         rows = {r["station_id"]: r for r in stations.iter_rows(named=True)}
         cand = rows[candidate_id]
-        series = _first_differences(annual_wide) if correlation_method == "first_difference" else annual_wide
         # Column order, as in the fast path, so that ties are broken alike
         for sid in annual_wide.columns:
             if sid in {"year", candidate_id} or sid not in rows:
@@ -205,11 +255,10 @@ def select_neighbors(  # noqa: C901, PLR0912, PLR0913
             )
             if max_distance_km is not None and dist is not None and dist > max_distance_km:
                 continue
-            overlap = series.select("year", candidate_id, sid).drop_nulls()
-            if len(overlap) < min_overlap_years:
-                continue
-            corr = overlap.select(pl.corr(candidate_id, sid)).item()
-            if corr is None or math.isnan(corr) or corr < min_correlation:
+            pair = annual_wide.select("year", candidate_id, sid)
+            found = build_correlation_cache(pair, min_overlap_years, correlation_method, [candidate_id])
+            corr = found[candidate_id].get(sid)
+            if corr is None or corr < min_correlation:
                 continue
             neighbors.append(NeighborInfo(sid, dist, corr, weight=corr**2))
 

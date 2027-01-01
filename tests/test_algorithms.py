@@ -6,6 +6,7 @@ import polars as pl
 import pytest
 
 from rucola._algorithms import (
+    CorrelationMethod,
     NeighborInfo,
     apply_correction,
     build_correlation_cache,
@@ -192,3 +193,68 @@ def test_select_neighbors_candidate_not_in_wide() -> None:
     wide = pl.DataFrame({"year": [2000], "S2": [1.0]})
     nbrs = select_neighbors("S1", stations, wide)
     assert nbrs == []
+
+
+# ── constant series have no correlation ─────────────────────────────────────
+
+_YEARS = list(range(1950, 1980))
+_VARYING = [10.0 + (i * 7 % 11) / 10 for i in range(30)]
+_OTHER = [v + (i % 3) / 10 for i, v in enumerate(_VARYING)]
+
+
+@pytest.mark.parametrize("method", ["raw", "first_difference"])
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        # pl.corr gives exactly 1 for this pair
+        pytest.param([0.1] * 30, [1.1] * 30, id="two_constant"),
+        pytest.param([0.1] * 30, _VARYING, id="constant_and_varying"),
+        pytest.param([0.0] * 30, [0.0] * 30, id="zero"),
+        pytest.param([0.1 + (i % 2) * 2**-55 for i in range(30)], _VARYING, id="constant_up_to_rounding"),
+    ],
+)
+def test_constant_pair_has_no_correlation(method: CorrelationMethod, first: list[float], second: list[float]) -> None:
+    """A pair with a constant series is not correlated, whatever rounding makes of it."""
+    wide = pl.DataFrame({"year": _YEARS, "a": first, "b": second})
+    assert build_correlation_cache(wide, method=method) == {"a": {}, "b": {}}
+
+
+@pytest.mark.parametrize("method", ["raw", "first_difference"])
+def test_small_variation_of_large_values_is_not_constant(method: CorrelationMethod) -> None:
+    """Pressure in Pa varies by about 1 in 100,000 here, which is no rounding."""
+    wide = pl.DataFrame({"year": _YEARS, "a": [101325 + v for v in _VARYING], "b": [101325 + v for v in _OTHER]})
+    cache = build_correlation_cache(wide, method=method)
+    assert set(cache["a"]) == {"b"}
+    assert set(cache["b"]) == {"a"}
+
+
+@pytest.mark.parametrize("dtype", [pl.Float64, pl.Float32])
+def test_linear_series_has_constant_differences(dtype: pl.DataType) -> None:
+    """Differences of a linear series vary by rounding only, so they have no correlation."""
+    linear = pl.Series([283.1 + i * 0.3 for i in range(30)], dtype=dtype).to_list()
+    wide = pl.DataFrame({"year": _YEARS, "a": linear, "b": _VARYING})
+    assert build_correlation_cache(wide, method="first_difference") == {"a": {}, "b": {}}
+    assert set(build_correlation_cache(wide)["a"]) == {"b"}
+
+
+@pytest.mark.parametrize("method", ["raw", "first_difference"])
+def test_series_constant_only_over_shared_years_has_no_correlation(method: CorrelationMethod) -> None:
+    """A series that varies elsewhere has no correlation where the shared years are constant."""
+    wide = pl.DataFrame(
+        {
+            "year": _YEARS,
+            "a": [5.3] * 15 + _VARYING[15:],
+            "short": _VARYING[:15] + [None] * 15,
+            "full": _OTHER,
+        }
+    )
+    cache = build_correlation_cache(wide, method=method)
+    assert set(cache["a"]) == {"full"}
+    assert set(cache["short"]) == {"full"}
+
+
+def test_constant_station_is_not_a_neighbor_without_cache() -> None:
+    """select_neighbors without a cache applies the same rule."""
+    stations = pl.DataFrame({"station_id": ["a", "b"], "latitude": [51.0, 51.1], "longitude": [13.0, 13.1]})
+    wide = pl.DataFrame({"year": _YEARS, "a": [0.1] * 30, "b": [1.1] * 30})
+    assert select_neighbors("a", stations, wide) == []

@@ -217,6 +217,27 @@ def test_min_neighbors(rucola_instance: rucola.Rucola) -> None:
     assert {d.group for d in five.station_detections.values()} == {"UNTESTABLE"}
 
 
+@pytest.mark.parametrize("method", ["raw", "first_difference"])
+@pytest.mark.parametrize(("mode", "constants"), [("difference", (0.1, 1.1)), ("ratio", (0.1, 1.1)), ("ratio", (0, 0))])
+def test_constant_stations_are_untestable(
+    method: CorrelationMethod, mode: CorrectionMode, constants: tuple[float, float]
+) -> None:
+    """Two constant stations do not become each other's neighbor, nor that of another station."""
+    rng = random.Random(7)
+    regional = {y: 10 + rng.gauss(0, 1) for y in _YEARS}
+    series = {f"S{i}": {y: v + rng.gauss(0, 0.2) for y, v in regional.items()} for i in range(3)}
+    series |= {f"C{i}": dict.fromkeys(_YEARS, float(value)) for i, value in enumerate(constants)}
+
+    result = _rucola(series).run(rucola.RunConfig(mode=mode, correlation_method=method)).station_detections
+
+    for sid in ("C0", "C1"):
+        assert result[sid].group == "UNTESTABLE"
+        assert result[sid].neighbors_by_step == {}
+    for sid in ("S0", "S1", "S2"):
+        assert result[sid].neighbors_by_step
+        assert not {n.station_id for nbrs in result[sid].neighbors_by_step.values() for n in nbrs} & {"C0", "C1"}
+
+
 # ── neighbor selection options ──────────────────────────────────────────────
 
 
