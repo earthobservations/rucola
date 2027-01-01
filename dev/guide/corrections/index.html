@@ -607,10 +607,82 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#limits-of-constant-factors" class="md-nav__link">
+  <a href="#monthly-factors" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Limits of constant factors
+        Monthly factors
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Monthly factors">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-it-works" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How it works
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-to-use-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        When to use it
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#agreement-with-the-annual-series" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Agreement with the annual series
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#where-the-factor-stays-constant" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Where the factor stays constant
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#sources" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Sources
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Limits
       </span>
     </span>
   </a>
@@ -967,10 +1039,82 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#limits-of-constant-factors" class="md-nav__link">
+  <a href="#monthly-factors" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Limits of constant factors
+        Monthly factors
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Monthly factors">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#how-it-works" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        How it works
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-to-use-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        When to use it
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#agreement-with-the-annual-series" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Agreement with the annual series
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#where-the-factor-stays-constant" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Where the factor stays constant
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#sources" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Sources
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Limits
       </span>
     </span>
   </a>
@@ -999,7 +1143,7 @@
 
 <h1 id="correcting-daily-and-monthly-data">Correcting daily and monthly data<a class="headerlink" href="#correcting-daily-and-monthly-data" title="Permanent link">&para;</a></h1>
 <p>Breaks are detected on annual series, but most analyses need the daily or monthly values.
-<a class="autorefs autorefs-internal" title="apply_to(values, *, break_dates=None, mode=None)" href="../../api/results/#rucola.HomogenizationResult.apply_to"><code>HomogenizationResult.apply_to</code></a> applies the corrections of each station
+<a class="autorefs autorefs-internal" title="apply_to(values, *, break_dates=None, mode=None, resolution=None)" href="../../api/results/#rucola.HomogenizationResult.apply_to"><code>HomogenizationResult.apply_to</code></a> applies the corrections of each station
 to them.</p>
 <h2 id="example">Example<a class="headerlink" href="#example" title="Permanent link">&para;</a></h2>
 <p>Station A records 25 % too little before 1 July 2006:</p>
@@ -1036,6 +1180,7 @@ to them.</p>
 <li>Each correction applies to every value dated before its break: in ratio mode the value is multiplied by the
   factor, in difference mode the offset is added. Values between two breaks get the later correction only,
   earlier values both.</li>
+<li>The factor is the same all year, unless you <a href="#monthly-factors">estimate monthly factors</a>.</li>
 <li>A break in year Y applies to everything before 1 January Y. Values from then on, also after the end of the
   annual series, are unchanged; values before its start are corrected like the first years.</li>
 <li>The correction mode is stored in the result (<code>result.mode</code>). Results saved by rucola 0.1.0 do not have it:
@@ -1062,22 +1207,171 @@ including <code>UNTESTABLE</code> and <code>INSUFFICIENT_DATA</code> ones, are u
 homogeneous. Missing values (null or NaN) stay missing and are returned as null.</p>
 <p><code>apply_to</code> neither winsorizes nor aggregates. The annual values of the corrected data equal
 <code>annual_corrected</code> if they are aggregated the same way as the input of <code>run()</code>, with breaks on 1 January:
-totals for ratio mode, means for difference mode. If you winsorized before aggregating, pass the winsorized
+totals for ratio mode, means for difference mode. <a href="#agreement-with-the-annual-series">Monthly factors</a> keep this
+only in part. If you winsorized before aggregating, pass the winsorized
 data for that equality, or the raw data to keep the extremes; they are then scaled like all other values.</p>
 <h2 id="precipitation-and-other-non-negative-values">Precipitation and other non-negative values<a class="headerlink" href="#precipitation-and-other-non-negative-values" title="Permanent link">&para;</a></h2>
 <p>Ratio factors are not negative, so no value turns negative and zeros stay zero. Difference offsets can produce
 negative values and are not clipped, so use ratio mode for quantities that cannot be negative.</p>
 <p>In difference mode the offset has the unit of the annual series. It fits daily and monthly data if the annual
 values are means (temperature), but not if they are totals.</p>
-<h2 id="limits-of-constant-factors">Limits of constant factors<a class="headerlink" href="#limits-of-constant-factors" title="Permanent link">&para;</a></h2>
-<p>One factor or offset per break is applied to all seasons and all magnitudes. It does not correct</p>
+<h2 id="monthly-factors">Monthly factors<a class="headerlink" href="#monthly-factors" title="Permanent link">&para;</a></h2>
+<p>Breaks often affect the seasons differently: a gauge that loses more snow than rain, or a radiation error of a
+thermometer that is larger in summer. <a class="autorefs autorefs-internal" title="estimate_monthly(monthly_values)" href="../../api/results/#rucola.HomogenizationResult.estimate_monthly"><code>estimate_monthly</code></a> estimates
+the seasonal cycle of each correction from monthly data. It returns a new result, which <code>apply_to</code> then uses:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">math</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="c1"># Monthly mean temperatures; before 1995 station A is too cold, in July by 1.6 °C, in January not at all</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">months</span> <span class="o">=</span> <span class="n">pl</span><span class="o">.</span><span class="n">date_range</span><span class="p">(</span><span class="n">date</span><span class="p">(</span><span class="mi">1971</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="n">date</span><span class="p">(</span><span class="mi">2020</span><span class="p">,</span> <span class="mi">12</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="s2">&quot;1mo&quot;</span><span class="p">,</span> <span class="n">eager</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="n">weather</span> <span class="o">=</span> <span class="p">[</span><span class="n">rng</span><span class="o">.</span><span class="n">gauss</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mf">1.5</span><span class="p">)</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">months</span><span class="p">]</span>
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="n">monthly</span> <span class="o">=</span> <span class="n">pl</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span>
+<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>    <span class="p">{</span>
+<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>        <span class="s2">&quot;station_id&quot;</span><span class="p">:</span> <span class="n">sid</span><span class="p">,</span>
+<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>        <span class="s2">&quot;date&quot;</span><span class="p">:</span> <span class="n">day</span><span class="p">,</span>
+<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a>        <span class="s2">&quot;value&quot;</span><span class="p">:</span> <span class="mi">9</span>
+<a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a>        <span class="o">-</span> <span class="mi">9</span> <span class="o">*</span> <span class="n">math</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="mi">2</span> <span class="o">*</span> <span class="n">math</span><span class="o">.</span><span class="n">pi</span> <span class="o">*</span> <span class="p">(</span><span class="n">day</span><span class="o">.</span><span class="n">month</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="o">/</span> <span class="mi">12</span><span class="p">)</span>
+<a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a>        <span class="o">+</span> <span class="n">shared</span>
+<a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a>        <span class="o">+</span> <span class="n">rng</span><span class="o">.</span><span class="n">gauss</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mf">0.4</span><span class="p">)</span>
+<a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a>        <span class="o">-</span> <span class="p">(</span><span class="n">sid</span> <span class="o">==</span> <span class="s2">&quot;A&quot;</span> <span class="ow">and</span> <span class="n">day</span><span class="o">.</span><span class="n">year</span> <span class="o">&lt;</span> <span class="mi">1995</span><span class="p">)</span> <span class="o">*</span> <span class="p">(</span><span class="mf">0.8</span> <span class="o">+</span> <span class="mf">0.8</span> <span class="o">*</span> <span class="n">math</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="mi">2</span> <span class="o">*</span> <span class="n">math</span><span class="o">.</span><span class="n">pi</span> <span class="o">*</span> <span class="p">(</span><span class="n">day</span><span class="o">.</span><span class="n">month</span> <span class="o">-</span> <span class="mi">7</span><span class="p">)</span> <span class="o">/</span> <span class="mi">12</span><span class="p">)),</span>
+<a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a>    <span class="p">}</span>
+<a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a>    <span class="k">for</span> <span class="n">sid</span> <span class="ow">in</span> <span class="s2">&quot;ABCDEFGHIJ&quot;</span>
+<a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a>    <span class="k">for</span> <span class="n">day</span><span class="p">,</span> <span class="n">shared</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">months</span><span class="p">,</span> <span class="n">weather</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<a id="__codelineno-1-18" name="__codelineno-1-18" href="#__codelineno-1-18"></a><span class="p">)</span>
+<a id="__codelineno-1-19" name="__codelineno-1-19" href="#__codelineno-1-19"></a>
+<a id="__codelineno-1-20" name="__codelineno-1-20" href="#__codelineno-1-20"></a><span class="n">annual</span> <span class="o">=</span> <span class="n">rucola</span><span class="o">.</span><span class="n">compute_annual_means</span><span class="p">(</span><span class="n">monthly</span><span class="p">)</span>
+<a id="__codelineno-1-21" name="__codelineno-1-21" href="#__codelineno-1-21"></a><span class="n">result</span> <span class="o">=</span> <span class="n">rucola</span><span class="o">.</span><span class="n">Rucola</span><span class="o">.</span><span class="n">from_polars</span><span class="p">(</span><span class="n">annual</span><span class="p">)</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">rucola</span><span class="o">.</span><span class="n">RunConfig</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">&quot;difference&quot;</span><span class="p">))</span><span class="o">.</span><span class="n">normalize</span><span class="p">()</span>
+<a id="__codelineno-1-22" name="__codelineno-1-22" href="#__codelineno-1-22"></a><span class="n">result</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">estimate_monthly</span><span class="p">(</span><span class="n">monthly</span><span class="p">)</span>  <span class="c1"># the uncorrected data of all stations</span>
+<a id="__codelineno-1-23" name="__codelineno-1-23" href="#__codelineno-1-23"></a>
+<a id="__codelineno-1-24" name="__codelineno-1-24" href="#__codelineno-1-24"></a><span class="n">result</span><span class="o">.</span><span class="n">corrections</span>  <span class="c1"># with a column monthly_factors: January to December</span>
+<a id="__codelineno-1-25" name="__codelineno-1-25" href="#__codelineno-1-25"></a><span class="n">corrected</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">apply_to</span><span class="p">(</span><span class="n">monthly</span><span class="p">)</span>  <span class="c1"># each value gets the factor of its month</span>
+<a id="__codelineno-1-26" name="__codelineno-1-26" href="#__codelineno-1-26"></a><span class="n">daily_dates</span> <span class="o">=</span> <span class="n">pl</span><span class="o">.</span><span class="n">date_range</span><span class="p">(</span><span class="n">date</span><span class="p">(</span><span class="mi">1994</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span> <span class="n">date</span><span class="p">(</span><span class="mi">1995</span><span class="p">,</span> <span class="mi">12</span><span class="p">,</span> <span class="mi">31</span><span class="p">),</span> <span class="s2">&quot;1d&quot;</span><span class="p">,</span> <span class="n">eager</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<a id="__codelineno-1-27" name="__codelineno-1-27" href="#__codelineno-1-27"></a><span class="n">daily</span> <span class="o">=</span> <span class="n">pl</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">({</span><span class="s2">&quot;station_id&quot;</span><span class="p">:</span> <span class="s2">&quot;A&quot;</span><span class="p">,</span> <span class="s2">&quot;date&quot;</span><span class="p">:</span> <span class="n">daily_dates</span><span class="p">,</span> <span class="s2">&quot;value&quot;</span><span class="p">:</span> <span class="mf">10.0</span><span class="p">})</span>
+<a id="__codelineno-1-28" name="__codelineno-1-28" href="#__codelineno-1-28"></a><span class="n">smooth</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">apply_to</span><span class="p">(</span><span class="n">daily</span><span class="p">)</span>  <span class="c1"># changes a little from day to day</span>
+</code></pre></div>
+<p><code>monthly_values</code> are the <strong>uncorrected</strong> monthly data behind the annual series, of <strong>all</strong> stations: the
+reference stations are needed too. They are monthly totals or means, as
+<a class="autorefs autorefs-internal" title="rucola.preprocessing.compute_monthly_totals(values, min_coverage=0.8, *, rescale=False)" href="../../api/preprocessing/#rucola.preprocessing.compute_monthly_totals"><code>compute_monthly_totals</code></a> and
+<a class="autorefs autorefs-internal" title="rucola.preprocessing.compute_monthly_means(values, min_coverage=0.8)" href="../../api/preprocessing/#rucola.preprocessing.compute_monthly_means"><code>compute_monthly_means</code></a> return them, and must make up the annual
+series:</p>
 <ul>
-<li>a shift that differs between seasons, such as a gauge that loses more snow than rain, or a radiation error
-  of a thermometer that is larger in summer;</li>
-<li>changes in the daily distribution: extremes, variance or the number of wet days.</li>
+<li>Difference mode: the yearly means of the months are the annual values.</li>
+<li>Ratio mode: their yearly means or their yearly totals are the annual values. So monthly means fit annual means
+  (for example of wind speed), and monthly totals fit annual totals, or annual means of monthly totals.</li>
 </ul>
-<p>The annual values of the corrected data can be homogeneous while its seasonal or daily statistics are not.
-Monthly factors are not available yet.</p>
+<p>Data that fit neither raise an error, such as daily averages per month for an annual series of totals (off by a
+factor of about 30), and so do data already corrected, if the yearly values show it. In ratio mode a
+unit that is off by a factor between about 10 and 15 cannot be told apart from the difference between totals and
+means, which is 12; so precipitation in tenths of a millimetre passes. The ratio factors are the same in any
+unit.</p>
+<h3 id="how-it-works">How it works<a class="headerlink" href="#how-it-works" title="Permanent link">&para;</a></h3>
+<p>Breaks, annual factors and <code>annual_corrected</code> stay as they are. For each correction:</p>
+<ol>
+<li>Every calendar month of the station is compared with the reference stations of the step that found the
+   break, corrected with their annual factors. A single value that is far from the others of its period, such as
+   an extreme month at this station only, is moved inwards (beyond 3.5 scaled median absolute deviations). In
+   ratio mode a calendar month in which more than a third of the values are zero is left as it is.</li>
+<li>A yearly cycle with two harmonics is fitted to the 12 monthly steps at the break, weighted by their noise.</li>
+<li>The cycle is shrunk toward no cycle the noisier it is, the second harmonic more.</li>
+<li>It is rescaled, so that the annual correction stays the same.</li>
+</ol>
+<p>Monthly values get the factor of their month. For daily values the factor changes smoothly from day to day, so
+that its mean over each calendar month is the monthly factor, also over year ends and leap years
+(following Sheng and Zwiers, 1998). At a break it jumps, as the constant factor does. Ratio factors stay
+positive: where this interpolation would overshoot in a month with a very small factor, its curve is flattened.</p>
+<p><code>apply_to</code> detects the resolution of each station from its dates and raises if they do not settle it; pass
+<code>resolution="daily"</code>, <code>"monthly"</code> or <code>"annual"</code> then, and also for a series that holds one calendar month only.
+Annual values get the annual factor.</p>
+<h3 id="when-to-use-it">When to use it<a class="headerlink" href="#when-to-use-it" title="Permanent link">&para;</a></h3>
+<p>Use it if you analyse seasons or months and can expect that the causes of breaks in your data act differently
+through the year. In simulated networks of 5 or 11 stations with 60 years of data, the error (RMSE) of the
+monthly values at stations with a break, compared with constant factors, changed as follows:</p>
+<table>
+<thead>
+<tr>
+<th>Seasonal cycle of the break</th>
+<th>Temperature</th>
+<th>Precipitation, temperate</th>
+<th>Precipitation, dry summers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>none</td>
+<td>+2 %</td>
+<td>+2 %</td>
+<td>+3 %</td>
+</tr>
+<tr>
+<td>moderate</td>
+<td>-32 %</td>
+<td>-20 %</td>
+<td>-17 %</td>
+</tr>
+<tr>
+<td>strong</td>
+<td>-62 %</td>
+<td>-48 %</td>
+<td>-48 %</td>
+</tr>
+<tr>
+<td>irregular (not one sinusoid)</td>
+<td>-41 to -51 %</td>
+<td>-34 to -43 %</td>
+<td>-33 to -37 %</td>
+</tr>
+</tbody>
+</table>
+<p>"Moderate" is a cycle with an amplitude of 0.2 to 0.4 °C, or a precipitation factor that differs by 8 to 16 %
+between snowy and snow-free months; "strong" is 0.5 to 1 °C, or 22 to 49 %. With <code>RunConfig(final_check=True)</code>
+or with three tests instead of SNHT alone, the gains were about the same.</p>
+<p>Keep constant factors if the breaks in your data are unlikely to depend on the season: without a seasonal cycle, monthly factors add a little
+noise. Stations corrected although they have no break get slightly worse too (+2 to +5 %). For precipitation,
+the benchmark of the COST HOME action found annual corrections better than monthly ones with the method PRODIGE
+(<a href="https://doi.org/10.5194/cp-8-89-2012">Venema et al., 2012</a>); unsmoothed monthly factors were also worse than
+constant ones in the simulations here unless the cycle was strong.</p>
+<p><strong>Expect less on real data.</strong> The figures come from simulated data whose breaks are sudden shifts with a smooth
+or simple seasonal cycle, detected in the same kind of network. Break years that are wrong by a year or two
+reduce the gain, and so do weakly correlated stations: with twice the local noise, a moderate cycle gained only
+about 4 % (precipitation) to 10 % (temperature). Changes in extremes or variance, gradual changes, other record
+lengths and larger networks were not tested.</p>
+<p>A period of only a few years between two breaks or at an end of the record makes the cycle uncertain. Limiting
+single extreme values helps, but an extreme season at one station alone in a period of 6 or 7 years can still
+make the monthly factors worse than the constant one.</p>
+<h3 id="agreement-with-the-annual-series">Agreement with the annual series<a class="headerlink" href="#agreement-with-the-annual-series" title="Permanent link">&para;</a></h3>
+<p>The factors agree with the annual correction of each period between two breaks:</p>
+<ul>
+<li>Difference mode: the 12 offsets average to the annual offset, so the annual means of complete years equal
+  <code>annual_corrected</code>. Annual means of daily values differ very slightly from that, as months differ in length.</li>
+<li>Ratio mode: the mean values of each month in the period, corrected, add up to what the annual factor gives. Single
+  years differ, because their months have other shares than the mean. A period whose correction stays constant
+  while a later one gets monthly factors agrees only approximately (up to about 1 % off). In DWD data for Saxony, 99 % of the
+  corrected annual precipitation totals were within 2 % of those with constant factors, the largest difference
+  was 9 %.</li>
+</ul>
+<h3 id="where-the-factor-stays-constant">Where the factor stays constant<a class="headerlink" href="#where-the-factor-stays-constant" title="Permanent link">&para;</a></h3>
+<p>A correction keeps its constant factor, and one warning lists all of them, if there is no monthly data of the
+station or of any of its reference stations, if the result does not record its reference stations, if manual
+overrides put two corrections into one year or give a ratio of 0, or if there are too few values: at least 8
+calendar months need values in at least 3 years both in the period before the break and in the period after the
+station's <strong>last</strong> break, with which all earlier periods are compared. If the last period is too short (a break
+near the end of the record), the earlier corrections are compared with the latest period that has enough years,
+and the later ones stay constant. Reference stations without data, or not in the result, are left
+out and named in the same warning. After <code>RunConfig(station_ids=[...])</code> the result does not hold the
+corrections of the other stations, so pass a result of all stations.</p>
+<p>Results with monthly factors are saved by <code>to_json</code> like any other. Earlier rucola versions cannot load them.
+After <code>normalize()</code> estimate them again.</p>
+<h3 id="sources">Sources<a class="headerlink" href="#sources" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Sheng, J. and Zwiers, F. (1998): An improved scheme for time-dependent boundary conditions in atmospheric
+  general circulation models. <em>Climate Dynamics</em> 14, 609-613.
+  <a href="https://doi.org/10.1007/s003820050244">doi:10.1007/s003820050244</a></li>
+<li>Venema, V. K. C. et al. (2012): Benchmarking homogenization algorithms for monthly data. <em>Climate of the Past</em>
+  8, 89-115. <a href="https://doi.org/10.5194/cp-8-89-2012">doi:10.5194/cp-8-89-2012</a></li>
+<li><a href="https://github.com/earthobservations/rucola/issues/51">The study behind this method</a></li>
+</ul>
+<h2 id="limits">Limits<a class="headerlink" href="#limits" title="Permanent link">&para;</a></h2>
+<p>Neither constant nor monthly factors correct changes in the daily distribution: extremes, variance or the number
+of wet days. The annual values of the corrected data can be homogeneous while their daily statistics are not.</p>
 
 
 
