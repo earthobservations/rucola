@@ -659,6 +659,7 @@ class Normalizer:
             normalization_config=_recorded(self._cfg),
             rucola_version=_package_version(),
             run_rucola_version=result.rucola_version,
+            mode=mode,
         )
 
     @staticmethod

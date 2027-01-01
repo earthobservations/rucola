@@ -67,6 +67,8 @@ print(result.corrections)
 
 Values must be at **annual resolution** and hold a **single parameter**. A `parameter` column in `values` is optional; if present, it must hold only one distinct value. Columns with other names are mapped with `rucola.InputSchema`. See [Input data](https://earthobservations.github.io/rucola/guide/quickstart/#input-data) for the types.
 
+`result.apply_to(daily)` applies the corrections back to daily or monthly data; see [correcting daily and monthly data](https://earthobservations.github.io/rucola/dev/guide/corrections/).
+
 ### Loaders
 
 ```python

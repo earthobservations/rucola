@@ -74,7 +74,12 @@ annual = compute_annual_totals(monthly, min_coverage=1.0, resolution="monthly")
 homogenized = rucola.Rucola.from_polars(annual).run().normalize()
 print(homogenized.summary)
 print(homogenized.corrections)  # only A, 2006: earlier values times about 1.33
+
+# 5. Correct the daily data
+homogenized_daily = homogenized.apply_to(daily)
 ```
+
+See [correcting daily and monthly data](corrections.md) for exact break dates and the limits of constant factors.
 
 For temperature, use `compute_monthly_means` and `compute_annual_means`, and `RunConfig(mode="difference")`.
 

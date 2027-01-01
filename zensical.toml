@@ -10,6 +10,7 @@ nav = [
   { "Getting Started" = "guide/quickstart.md" },
   { "Algorithm" = "guide/algorithm.md" },
   { "Normalization" = "guide/normalization.md" },
+  { "Daily and Monthly Data" = "guide/corrections.md" },
   { "API Reference" = [
     { "Rucola" = "api/rucola.md" },
     { "Homogeneity Tests" = "api/tests.md" },

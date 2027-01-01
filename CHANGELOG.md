@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Rucola.from_duckdb` also accepts an open DuckDB connection, which it only reads and leaves open, e.g. for in-memory or attached databases and views over Parquet or CSV files.
 - `InputSchema` maps your column names to rucola's, with `schema=` in `from_duckdb`, `from_csv` and `from_polars`.
 - `from_duckdb(parameter_filter=...)` loads one parameter from a table that holds several.
+- `HomogenizationResult.apply_to(values)` applies each station's corrections to daily, monthly or annual data, optionally at exact break dates from station metadata (`break_dates`). Results now record the correction `mode`; for results saved by 0.1.0, pass it to `apply_to`.
 - Public `rucola.preprocessing` module; its functions are also importable from `rucola`.
 - `compute_monthly_totals` and `compute_monthly_means`.
 - `compute_annual_totals` / `compute_annual_means` accept monthly and annual input (`resolution`; by default integer years are annual, series of four or more records are judged by their spacing, and short series only by unambiguous dates, otherwise they are treated as daily with a warning) and a per-month completeness rule (`min_month_coverage`); `compute_annual_totals` can scale incomplete years (`rescale`, off by default). `parameter` is now optional.
