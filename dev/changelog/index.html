@@ -270,6 +270,22 @@
   
   
   
+    <li class="md-tabs__item">
+      <a href="../guide/corrections/" class="md-tabs__link">
+        
+  
+  Daily and Monthly Data
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
     
       
     
@@ -476,6 +492,32 @@
   
   
   
+    <li class="md-nav__item">
+      <a href="../guide/corrections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Daily and Monthly Data
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
     
     
     
@@ -490,10 +532,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
-          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
             
   
   
@@ -511,8 +553,8 @@
           </label>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_5">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_6">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -990,6 +1032,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 <li><code>Rucola.from_duckdb</code> also accepts an open DuckDB connection, which it only reads and leaves open, e.g. for in-memory or attached databases and views over Parquet or CSV files.</li>
 <li><code>InputSchema</code> maps your column names to rucola's, with <code>schema=</code> in <code>from_duckdb</code>, <code>from_csv</code> and <code>from_polars</code>.</li>
 <li><code>from_duckdb(parameter_filter=...)</code> loads one parameter from a table that holds several.</li>
+<li><code>HomogenizationResult.apply_to(values)</code> applies each station's corrections to daily, monthly or annual data, optionally at exact break dates from station metadata (<code>break_dates</code>). Results now record the correction <code>mode</code>; for results saved by 0.1.0, pass it to <code>apply_to</code>.</li>
 <li>Public <code>rucola.preprocessing</code> module; its functions are also importable from <code>rucola</code>.</li>
 <li><code>compute_monthly_totals</code> and <code>compute_monthly_means</code>.</li>
 <li><code>compute_annual_totals</code> / <code>compute_annual_means</code> accept monthly and annual input (<code>resolution</code>; by default integer years are annual, series of four or more records are judged by their spacing, and short series only by unambiguous dates, otherwise they are treated as daily with a warning) and a per-month completeness rule (<code>min_month_coverage</code>); <code>compute_annual_totals</code> can scale incomplete years (<code>rescale</code>, off by default). <code>parameter</code> is now optional.</li>

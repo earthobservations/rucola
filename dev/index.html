@@ -272,6 +272,22 @@
   
   
   
+    <li class="md-tabs__item">
+      <a href="./guide/corrections/" class="md-tabs__link">
+        
+  
+  Daily and Monthly Data
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
     
       
     
@@ -661,6 +677,32 @@
   
   
   
+    <li class="md-nav__item">
+      <a href="./guide/corrections/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Daily and Monthly Data
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
     
     
     
@@ -675,10 +717,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
         
           
-          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
             
   
   
@@ -696,8 +738,8 @@
           </label>
         
         
-          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
-            <label class="md-nav__title" for="__nav_5">
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_6">
               <span class="md-nav__icon md-icon"></span>
               
   
@@ -1165,6 +1207,7 @@
 </tbody>
 </table>
 <p>Values must be at <strong>annual resolution</strong> and hold a <strong>single parameter</strong>. A <code>parameter</code> column in <code>values</code> is optional; if present, it must hold only one distinct value. Columns with other names are mapped with <code>rucola.InputSchema</code>. See <a href="https://earthobservations.github.io/rucola/guide/quickstart/#input-data">Input data</a> for the types.</p>
+<p><code>result.apply_to(daily)</code> applies the corrections back to daily or monthly data; see <a href="https://earthobservations.github.io/rucola/dev/guide/corrections/">correcting daily and monthly data</a>.</p>
 <h3 id="loaders">Loaders<a class="headerlink" href="#loaders" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="c1"># from Polars DataFrames</span>
 <a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="n">rucola</span><span class="o">.</span><span class="n">Rucola</span><span class="o">.</span><span class="n">from_polars</span><span class="p">(</span><span class="n">values_df</span><span class="p">,</span> <span class="n">stations_df</span><span class="p">)</span>
