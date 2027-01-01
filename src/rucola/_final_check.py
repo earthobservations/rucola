@@ -153,8 +153,7 @@ def _estimate_again(
             estimated.append(item)
             continue
         year = item.correction.break_year
-        # The re-test may find the break a little off, so its results within the window count
-        q = supported_values(new[0], state.years, new[1], year, _WINDOW)
+        q = supported_values(new[0], state.years, new[1], year)
         factor = compute_correction_factor(q, state.years, year, mode)
         correction = CorrectionRecord(step=item.correction.step, break_year=year, factor=factor)
         estimated.append(_Item(item.record, correction, q.to_list(), _pairs(items, i)))

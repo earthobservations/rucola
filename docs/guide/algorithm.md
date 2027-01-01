@@ -174,11 +174,11 @@ shortened series. `test.detect()` itself always tests the whole series;
 `test.detect_past_edges()` does what `run()` does.
 
 The [step size](#step-size-estimation) is estimated without the left-out values
-too: from the years that every significant result with that break year covers.
-With several tests, what one of them left out stays out, even if another tested
-the whole series. (If no value would remain on one side of the break, all values
-are used.) The correction is still applied to every year before the break,
-left-out ones included.
+too: from the years that every significant result covers. With several tests,
+what one of them left out stays out, even if it puts the break in another year
+than the one used and another tested the whole series. (A result that covers no
+value on one side of the break is ignored.) The correction is still applied
+to every year before the break, left-out ones included.
 
 Simulated with SNHT alone, independent Gaussian noise, 50 years and two values raised or
 lowered by 6 standard deviations in the last two years, a break of 1 standard
@@ -301,9 +301,8 @@ correction can be tested against better references:
    in the steps, within 2 years of it. Of a station's unconfirmed corrections the
    one with the weakest signal is dropped, and the rest are tested again.
 3. The factors of the corrections that are left are estimated again, against the
-   same references. As in the steps, the values that a test left out to get past
-   [outliers near an end](#outlying-values-near-an-end) stay out, here for every
-   test that finds a break within those 2 years.
+   same references. As in the steps, the values that a significant test left out
+   to get past [outliers near an end](#outlying-values-near-an-end) stay out.
 4. All of this is repeated with the series as they are now until nothing is
    dropped. The check only drops corrections, so this ends. The factors are those
    of the last round, relative to the references as corrected before it.

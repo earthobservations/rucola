@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 import random
 from dataclasses import replace
 from datetime import date
@@ -12,6 +13,7 @@ import polars as pl
 import pytest
 
 import rucola
+from benchmarks.synthetic import NetworkConfig, make_network
 from rucola._algorithms import compute_correction_factor
 from rucola._homogeneity import (
     BuishandTest,
@@ -367,15 +369,14 @@ def _years_used(results: list[TestResult], values: list[float | None] | None = N
 _ALL_YEARS = list(range(2000, 2010))
 
 
-def test_supported_values_uses_significant_results_of_that_year_only() -> None:
-    """Other years and insignificant results do not narrow the values used."""
-    short = _result(2000, 2007)
-    others = [_result(2002, 2009, break_year=2004), _result(2002, 2009, significant=False)]
-    assert _years_used([short, *others]) == list(range(2000, 2008))
-    assert _years_used(others) == _ALL_YEARS
+def test_supported_values_uses_every_significant_result() -> None:
+    """Also one with another break year, but no insignificant one."""
+    whole = _result(2000, 2009)
+    assert _years_used([whole, _result(2000, 2007, break_year=2003)]) == list(range(2000, 2008))
+    assert _years_used([whole, _result(2002, 2009, significant=False)]) == _ALL_YEARS
 
 
-def test_what_one_supporting_result_left_out_stays_out() -> None:
+def test_what_one_result_left_out_stays_out() -> None:
     """Neither a result on the whole series nor one shortened at the other end brings values back."""
     whole = _result(2000, 2009)
     assert _years_used([whole, _result(2000, 2007)]) == list(range(2000, 2008))
@@ -392,8 +393,19 @@ def test_what_one_supporting_result_left_out_stays_out() -> None:
     ],
 )
 def test_all_values_are_used_if_one_side_would_be_empty(results: list[TestResult]) -> None:
-    """A test with its own idea of the break year must not turn the factor neutral."""
+    """A test that covers one side only must not turn the factor neutral."""
     assert _years_used(results) == _ALL_YEARS
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_a_result_without_both_sides_does_not_bring_left_out_values_back(order: int) -> None:
+    """It is ignored, wherever it stands among the results, and the others still count."""
+    results = [
+        _result(2002, 2009),
+        _result(2000, 2004, break_year=2002),  # nothing from 2005 on
+        _result(2000, 2007, break_year=2006),
+    ]
+    assert _years_used(results[::order]) == list(range(2002, 2008))
 
 
 def test_missing_values_do_not_count_as_a_side() -> None:
@@ -412,3 +424,41 @@ def test_one_shortened_result_keeps_the_outliers_out_of_the_factor() -> None:
     results = det.detections_by_step[2].test_results
     assert [(r.break_year, r.n_years) for r in results] == [(1990, len(_LONG) - 2), (1990, len(_LONG))]
     assert correction.factor == pytest.approx(-1.5, abs=0.25)
+
+
+@pytest.mark.parametrize(
+    ("network", "outliers", "station"),
+    [
+        # Buishand: 1987, Easterling-Peterson without 1961 and 1962: 1985
+        (11, {("S07", 2019): -5.0, ("S08", 1962): -8.0, ("S09", 1962): 5.0}, "S09"),
+        # Buishand: 1996, Easterling-Peterson without 1961: 2010
+        (83, {("S08", 1962): -8.0, ("S09", 1961): 5.0, ("S00", 1962): -5.0}, "S09"),
+    ],
+)
+def test_what_a_test_with_another_break_year_left_out_stays_out(
+    network: int, outliers: dict[tuple[str, int], float], station: str
+) -> None:
+    """The year is that of the test on the whole series, the step is estimated without the outliers."""
+    simulated = make_network(f"e/{network}", "difference", NetworkConfig(share_broken=0.8, share_two=0.3))
+    simulated = replace(
+        simulated,
+        observed={s: {y: v + outliers.get((s, y), 0.0) for y, v in x.items()} for s, x in simulated.observed.items()},
+    )
+    config = rucola.RunConfig(mode="difference", tests=[BuishandTest(), EasterlingPetersonTest()])
+    detection = rucola.Rucola.from_polars(simulated.values(), simulated.stations()).run(config)
+
+    det = detection.station_detections[station]
+    record = det.detections_by_step[2]
+    used, other = record.test_results
+    assert record.was_applied
+    assert record.break_year == used.break_year != other.break_year
+    assert other.segment_start > used.segment_start
+
+    assert record.q_series is not None
+    q = [v if y >= other.segment_start else None for v, y in zip(record.q_series, det.years, strict=True)]
+    expected = compute_correction_factor(pl.Series("q", q, dtype=pl.Float64), det.years, used.break_year, "difference")
+    assert record.factor == pytest.approx(expected)
+
+    loaded = rucola.DetectionResult.from_dict(json.loads(json.dumps(detection.to_dict())))
+    for result in (detection.normalize(), loaded.normalize()):
+        assert result.station_results[station].annual_corrected.to_list() == det.annual_corrected.to_list()
