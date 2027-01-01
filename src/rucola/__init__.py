@@ -59,6 +59,7 @@ from rucola._normalization import (  # noqa: F401
     supported_values,
 )
 from rucola._preprocessing import _check_columns, _clean_dates, _clean_values
+from rucola._progress import progress_bar
 from rucola._results import (
     CorrectionRecord,
     DetectionRecord,
@@ -70,6 +71,7 @@ from rucola._results import (
     _plain,
 )
 from rucola._significance import RankBy, p_value, strength, strongest  # noqa: F401
+from rucola._stability import stability
 from rucola.preprocessing import (  # noqa: F401
     compute_annual_means,
     compute_annual_totals,
@@ -538,16 +540,7 @@ class Rucola:
             raise ValueError(msg)
         self._check_station_ids(cfg.station_ids)
 
-        _pbar: Any = None
-        if cfg.progress:
-            try:
-                from tqdm import tqdm  # noqa: PLC0415
-
-                _pbar = tqdm(total=6, desc="step 1/6", unit="step", leave=True)
-            except ImportError:
-                import warnings  # noqa: PLC0415
-
-                warnings.warn("tqdm is not installed; install it with: pip install rucola[tqdm]", stacklevel=2)
+        _pbar = progress_bar(cfg.progress, total=6, desc="step 1/6", unit="step")
 
         if cfg.max_distance_km is not None and "latitude" not in self.stations.columns:
             msg = "max_distance_km requires a stations DataFrame with latitude/longitude columns."
@@ -1044,6 +1037,69 @@ class Rucola:
             run_config=cfg.to_dict(),
             rucola_version=_package_version(),
         )
+
+    # ------------------------------------------------------------------
+    # Stability of the breaks
+    # ------------------------------------------------------------------
+
+    def stability(
+        self,
+        config: RunConfig | None = None,
+        *,
+        n_subsets: int = 20,
+        drop: float = 0.1,
+        window: int = 2,
+        seed: int = 0,
+    ) -> pl.DataFrame:
+        """Report how often each break returns when some stations are left out.
+
+        :meth:`run` is done on all stations and then again on ``n_subsets``
+        random subsets of them, so this takes about ``n_subsets + 1`` times as
+        long as one run. It only reports: nothing is filtered or changed. See
+        [stability of the breaks](../guide/algorithm.md#stability-of-the-breaks)
+        for how to read the result.
+
+        Parameters
+        ----------
+        config :
+            Configuration of every run. Defaults to ``RunConfig()``.
+            ``station_ids`` limits the stations reported; all stations are still
+            used and left out. ``progress`` shows one bar for all runs.
+            ``on_step`` is not called. Custom tests must give the same result for
+            the same series, or the shares differ between calls.
+        n_subsets :
+            Number of subsets (default: 20).
+        drop :
+            Share of the stations left out of each subset (default: 0.1),
+            rounded to whole stations: at least one, and never all. Stations
+            labelled INSUFFICIENT_DATA are not counted, as they are not used.
+        window :
+            A break returns in a subset if the station has a correction there
+            within this many years of it (default: 2). One correction stands for
+            one break only.
+        seed :
+            Seed for drawing the subsets. The same data, configuration and seed
+            give the same result, in whatever order the stations are listed.
+
+        Returns
+        -------
+        pl.DataFrame
+            One row per correction of :meth:`run` (not of ``normalize()`` with
+            another configuration), sorted by station and break year:
+
+            - ``station_id``, ``break_year``, ``factor``: the correction in the
+              run on all stations
+            - ``share``: the share of the subsets containing the station in which
+              the break returns; null if no subset contains it
+            - ``n_subsets``: the number of subsets containing the station
+
+        Raises
+        ------
+        ValueError
+            If an argument is out of range, and as :meth:`run`.
+
+        """
+        return stability(self, config or RunConfig(), n_subsets=n_subsets, drop=drop, window=window, seed=seed)
 
     # ------------------------------------------------------------------
     # Properties
