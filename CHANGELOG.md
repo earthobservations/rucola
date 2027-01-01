@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `to_dict` / `from_dict` for `RunConfig` and `NormalizationConfig`. Results now store the configurations and rucola versions that produced them, and `DetectionRecord.q_series` the Q-series of each applied break. Saved results from 0.1.0 still load.
 - `RunConfig(final_check=True)` tests every correction again after the six steps, drops the unconfirmed ones (listed in `StationResult.dropped_by_final_check`) and estimates the others again. Off by default and not part of the paper: it corrects far fewer stations without a break, but also drops many corrections in real data (see the algorithm guide).
 - rucola has a logo: a rucola leaf with a step in its vein, like a series with a break.
+- `Rucola.stability()` repeats the run on random subsets of the stations and reports the share in which each break returns, as single break years are often uncertain (see the algorithm guide).
 
 ### Changed
 

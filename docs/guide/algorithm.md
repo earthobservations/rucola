@@ -366,6 +366,95 @@ uv run python -m benchmarks.procedure --final-check --networks 600 --stations 5
   that depends on the previous year, gradual changes, and other tests than SNHT.
 - `run()` takes longer: about 1.5 to 1.8 times as long on the DWD data.
 
+## Stability of the breaks
+
+**A single break year is often uncertain.** The result depends on which stations
+are in the network: a station's neighbors decide its reference series, and
+changes spread through the corrections and groups of other stations. On the DWD
+annual data of Saxony used in the test suite (SNHT, defaults, January 2027),
+where "changed" means another number of breaks or a break year moved by more
+than 2 years:
+
+| DWD annual data | Temperature | Precipitation |
+|---|---|---|
+| Stations that change when 10 % of the stations are left out | 44 % | 25 % |
+| Breaks of the full run not found again | 35 % | 37 % |
+| Stations that change when a single station is left out, on average | 13 of 51 | 7 of 311 |
+
+When a single station is left out, more than half of the changes are at stations
+that never used it as a neighbor. Breaks whose test statistic is barely above the critical value
+are the least stable.
+
+### How to check
+
+`Rucola.stability()` repeats the run on random subsets of the stations and
+reports for each correction of `run()` the share of subsets in which it returns:
+
+```python
+import rucola
+
+data = rucola.Rucola.from_csv("values.csv", "stations.csv")
+config = rucola.RunConfig(mode="difference")
+stability = data.stability(config)  # 21 runs: all stations and 20 subsets
+print(stability.sort("share"))  # station_id, break_year, factor, share, n_subsets
+```
+
+- Each subset leaves out 10 % of the stations (`drop`), at least one.
+- A station is only counted in the subsets that contain it; `n_subsets` says how
+  many these are. Where the station cannot be tested, its breaks do not return.
+- A break returns if the station has a correction within 2 years of it
+  (`window`). The size of the correction is not compared, and of two close breaks
+  each needs its own correction.
+- Only the breaks of the run on all stations are listed, not those that appear
+  only in subsets.
+- The run takes about `n_subsets + 1` times as long as `run()`.
+
+### How to read the share
+
+A low share says that the break depends on a few stations being there. Share of
+corrections that are real in simulated networks with the positions and gaps of
+the DWD stations, with simple breaks or a difficult mix (many small breaks,
+gradual changes, dependence from year to year, uneven noise):
+
+| Returns in | < 25 % | 25–50 % | 50–75 % | 75–90 % | ≥ 90 % |
+|---|---|---|---|---|---|
+| Temperature, simple breaks | 2 % | 11 % | 32 % | 54 % | 97 % |
+| Temperature, difficult mix | 31 % | 52 % | 67 % | 78 % | 93 % |
+| Precipitation, simple breaks | 11 % | 35 % | 53 % | 75 % | 94 % |
+| Precipitation, difficult mix | 34 % | 35 % | 49 % | 62 % | 78 % |
+
+The share separates real from false corrections better than the strength of the
+test signal, but **a high share is no proof**. A false correction caused by a
+neighbor's break can be stable too: leaving out 10 % of the stations keeps most
+neighbors, and with them what is wrong with them. In small networks this is
+common: with 10 stations (simulated, difference mode), false corrections returned
+in 70 % of the subsets on average, and of the corrections that returned in 75 to
+90 % only about a third were real. The shares in real data need not mean the same as in these
+simulations.
+
+With 20 subsets the share is itself rough. On the DWD data, its standard
+deviation between seeds is 0.08 (temperature) and 0.09 (precipitation) on
+average, and about 0.11 for breaks that return in a quarter to three quarters of
+the subsets. Between two seeds, one break in ten differs by more than 0.22 to
+0.24. Use `n_subsets=100`, which takes about five times as long, before acting on
+a single break.
+
+### More neighbors
+
+Where records have gaps, the 10 best correlated neighbors often do not cover the
+early years, and `RunConfig(max_neighbors=20)` can help:
+
+| | `max_neighbors=10` | 20 | 40 |
+|---|---|---|---|
+| DWD stations that change, temperature / precipitation | 44 / 25 % | 37 / 21 % | 37 / 18 % |
+| Simulated temperature: breaks found / break-free stations corrected | 63 / 25 % | 90 / 13 % | 98 / 18 % |
+| Simulated precipitation: breaks found / break-free stations corrected | 61 / 11 % | 78 / 8 % | 86 / 8 % |
+
+Runs take 1.3 to 1.8 times as long with 20 and about 2.7 times with 40. Which
+number or choice of neighbors is best is open
+([issue #79](https://github.com/earthobservations/rucola/issues/79)). All figures
+of this section are for SNHT alone on annual data of one region.
+
 ## Correction
 
 Once breaks are detected, corrections are applied by `DetectionResult.normalize()`.
