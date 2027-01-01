@@ -1453,6 +1453,9 @@
 </tbody>
 </table>
 <p>Note that the <code>*Above</code> predicates differ at the boundary: <code>MagnitudeAbove</code> and <code>SignalAbove</code> are strict (<code>&gt;</code>), while <code>NSignificantAbove</code> and <code>NeighborCountAbove</code> mean "at least <code>n</code>" (<code>&gt;=</code>).</p>
+<p>With <a href="../algorithm/#years-with-few-neighbors"><code>target_neighbors_per_year</code></a> above 0,
+<code>NeighborCountAbove</code> counts the added reference stations too, also those that
+cover only a few years, so it says less about how many have data in any one year.</p>
 <p><code>StepIn</code> matches the internal step number of a detection. Step 6 runs two passes, recorded as <code>61</code> (6a) and <code>62</code> (6b), so <code>StepIn({6})</code> matches nothing; use <code>StepIn({61, 62})</code>. Step 3 only classifies and records no detections, and steps 1 and 5 record breaks without correcting the series, so <code>StepIn({1, 3, 5})</code> matches nothing. Step 4 also records, without applying it, the further break of an <code>IC4</code> station, and step 6 keeps its passes on record when it does not apply them.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">rucola</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
 <a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>    <span class="n">YearBetween</span><span class="p">,</span> <span class="n">StationIn</span><span class="p">,</span> <span class="n">StepIn</span><span class="p">,</span>

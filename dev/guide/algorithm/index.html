@@ -547,6 +547,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Reference station selection">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#years-with-few-neighbors" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Years with few neighbors
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1171,6 +1188,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Reference station selection">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#years-with-few-neighbors" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Years with few neighbors
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1488,8 +1522,9 @@ reference stations.</p>
 <p>The adjustment also assumes that the stations share one climate signal. A station
 with a trend of its own still leaves small steps where it starts or ends.</p>
 <h2 id="reference-station-selection">Reference station selection<a class="headerlink" href="#reference-station-selection" title="Permanent link">&para;</a></h2>
-<p>For each candidate station, up to <code>max_neighbors</code> reference stations are
-selected from the pool of available stations based on:</p>
+<p>For each candidate station, up to <code>max_neighbors</code> reference stations (more with
+<a href="#years-with-few-neighbors"><code>target_neighbors_per_year</code></a>) are selected from the
+pool of available stations based on:</p>
 <ol>
 <li><strong>Pearson correlation</strong> — only stations with correlation ≥ <code>min_correlation</code>
    (default 0.5) over at least <code>min_overlap_years</code> (default 10) overlapping
@@ -1515,6 +1550,142 @@ the shared years (or changes), so such a pair does not count. With
 every year.</p>
 <p>A station is tested only if at least <code>min_neighbors</code> (default 1) stations
 qualify.</p>
+<h3 id="years-with-few-neighbors">Years with few neighbors<a class="headerlink" href="#years-with-few-neighbors" title="Permanent link">&para;</a></h3>
+<p>Where records have gaps or start late, the <code>max_neighbors</code> best correlated
+stations can all be missing in some years of the candidate, so that its early
+years are compared with few stations or none.
+<code>RunConfig(target_neighbors_per_year=5)</code> adds stations for those years. It is
+<strong>off by default (0) and not part of González-Rouco et al. (2001)</strong>, who used
+"between 5 and 10" references and filled some gaps from other stations first.</p>
+<ol>
+<li>The <code>max_neighbors</code> best correlated stations are chosen, as without it.</li>
+<li>Going on down the ranking, a station is added if it has a value in a year of
+   the candidate in which fewer than <code>target_neighbors_per_year</code> chosen stations
+   have one.</li>
+</ol>
+<p>Added stations meet the same conditions as the others (<code>min_correlation</code>,
+<code>min_overlap_years</code>, <code>max_distance_km</code> and the group of the step) and are
+weighted by <span class="arithmatex">\(r^2\)</span> like them. Only years in which the candidate has a value count,
+and where step 6 tests a part of the record, only those of the part. With
+<code>first_difference</code>, too, it is the annual values that count, as the reference is
+built from them. The number is a target, not a requirement: a year that cannot
+reach it keeps what there is, and no station is left untested because of it.
+<code>min_neighbors</code> is something else: a station with fewer qualifying neighbors in
+total is not tested.</p>
+<p>With complete records and a target of at most <code>max_neighbors</code>, the option changes
+nothing; a higher target adds stations there, too. How it does with gaps was
+studied with SNHT on simulated networks, with 10 neighbors and a target of 5.
+Each cell gives the breaks found / break-free stations corrected / error of the
+broken stations (RMSE, °C or % of the mean):</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>10 neighbors</th>
+<th>20 neighbors</th>
+<th>10, target 5</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Temperature, 9 kinds of networks</td>
+<td>46 % / 25 % / 0.22</td>
+<td>55 % / 23 % / 0.14</td>
+<td>58 % / 23 % / 0.13</td>
+</tr>
+<tr>
+<td>Precipitation, positions and gaps of the DWD stations</td>
+<td>54 % / 11 % / 7.8</td>
+<td>75 % / 7 % / 5.8</td>
+<td>88 % / 7 % / 3.8</td>
+</tr>
+<tr>
+<td>Precipitation, poor or difficult networks</td>
+<td>22 % / 18 % / 6.3</td>
+<td>25 % / 13 % / 5.3</td>
+<td>26 % / 10 % / 5.2</td>
+</tr>
+<tr>
+<td>Temperature, with <code>final_check</code></td>
+<td>31 % / 5 % / 0.29</td>
+<td>45 % / 4 % / 0.19</td>
+<td>53 % / 6 % / 0.14</td>
+</tr>
+<tr>
+<td>Precipitation (DWD), with <code>final_check</code></td>
+<td>37 % / 4 % / 9.3</td>
+<td>60 % / 3 % / 6.9</td>
+<td>85 % / 2 % / 2.9</td>
+</tr>
+</tbody>
+</table>
+<p>On the DWD data of Saxony (temperature / precipitation), where the truth is not
+known:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>10 neighbors</th>
+<th>20 neighbors</th>
+<th>10, target 5</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Corrections</td>
+<td>44 / 151</td>
+<td>56 / 163</td>
+<td>51 / 203</td>
+</tr>
+<tr>
+<td>Corrections with <code>final_check</code></td>
+<td>18 / 82</td>
+<td>34 / 99</td>
+<td>33 / 134</td>
+</tr>
+<tr>
+<td>Station years with at least 3 neighbors</td>
+<td>77 % / 77 %</td>
+<td>90 % / 87 %</td>
+<td>99 % / 100 %</td>
+</tr>
+<tr>
+<td>Neighbors per station, mean (most)</td>
+<td>10 / 10 (10 / 10)</td>
+<td>20 / 20 (20 / 20)</td>
+<td>18 / 22 (33 / 64)</td>
+</tr>
+<tr>
+<td>Stations that change when 10 % are left out</td>
+<td>39 % / 20 %</td>
+<td>33 % / 17 %</td>
+<td>26 % / 15 %</td>
+</tr>
+</tbody>
+</table>
+<p>Compared with 10 neighbors, 33 of 51 temperature and 145 of 311 precipitation
+stations get another number of corrections or a break year that moves by more
+than 2 years.</p>
+<p><strong>When to use it:</strong> many records with gaps, late starts or early ends, in a dense
+network with many well correlated stations.</p>
+<p><strong>When not to:</strong></p>
+<ul>
+<li>Few good neighbors: in simulated networks of 18 stations, 38 % instead of 21 %
+  of the break-free stations were corrected, without clearly more breaks found.
+  <code>max_neighbors=20</code> did the same.</li>
+<li>Trends that differ between regions: with <code>final_check</code>, 18 % instead of 9 % of
+  the break-free stations were corrected.</li>
+<li>A change common to 60 % of a region: 49 % instead of 31 % of the break-free
+  stations were corrected.</li>
+</ul>
+<p>Runs take longer, about twice as long on the DWD precipitation data. Added
+stations can share few years with the other references, which is the
+<a href="#reference-stations-with-records-of-different-length">limit of short overlaps</a>. Several tests, other tests than
+SNHT, monthly data, <code>first_difference</code>, <code>max_distance_km</code> and other regions were
+not studied. The figures come from the
+<a href="https://github.com/earthobservations/rucola/issues/79">study in issue #79</a>, not
+from the benchmark of this repository, whose networks of 10 stations cannot show
+the effect.</p>
 <h2 id="statistical-tests">Statistical tests<a class="headerlink" href="#statistical-tests" title="Permanent link">&para;</a></h2>
 <p>Six breakpoint tests are available, all operating on the Q-series:</p>
 <table>
@@ -2014,7 +2185,9 @@ the subsets. Between two seeds, one break in ten differs by more than 0.22 to
 a single break.</p>
 <h3 id="more-neighbors">More neighbors<a class="headerlink" href="#more-neighbors" title="Permanent link">&para;</a></h3>
 <p>Where records have gaps, the 10 best correlated neighbors often do not cover the
-early years, and <code>RunConfig(max_neighbors=20)</code> can help:</p>
+early years, and <code>RunConfig(max_neighbors=20)</code> can help. The figures below are
+from a first study, whose simulations differ from those under
+<a href="#years-with-few-neighbors">years with few neighbors</a>:</p>
 <table>
 <thead>
 <tr>
@@ -2045,10 +2218,13 @@ early years, and <code>RunConfig(max_neighbors=20)</code> can help:</p>
 </tr>
 </tbody>
 </table>
-<p>Runs take 1.3 to 1.8 times as long with 20 and about 2.7 times with 40. Which
-number or choice of neighbors is best is open
-(<a href="https://github.com/earthobservations/rucola/issues/79">issue #79</a>). All figures
-of this section are for SNHT alone on annual data of one region.</p>
+<p>Runs take 1.3 to 1.8 times as long with 20 and about 2.7 times with 40. A later
+comparison found that
+<a href="#years-with-few-neighbors"><code>target_neighbors_per_year=5</code></a>, which adds stations
+only for the years that lack them, finds more breaks than 20 neighbors, but has
+the same risk in small networks. No choice is best for all data, so the default
+stays at 10 neighbors. All figures of this section are for SNHT alone on annual
+data of one region.</p>
 <h2 id="correction">Correction<a class="headerlink" href="#correction" title="Permanent link">&para;</a></h2>
 <p>Once breaks are detected, corrections are applied by <code>DetectionResult.normalize()</code>.
 The <code>NormalizationConfig</code> controls:</p>
