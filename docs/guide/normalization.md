@@ -66,7 +66,7 @@ A label describes the series that was tested. If the corrections differ from tho
 
 The `min_years_from_end` parameter (default: **5**) discards test results whose break year falls within that many years of the start or end of the test segment. Breakpoints detected near the boundaries of a series cannot be estimated reliably — the test window is too short on one side to distinguish a true break from random variation. This is the edge-effect artefact described by Hawkins (1977).
 
-The boundaries are those of the segment in the test result. Where `run()` had to leave out [outlying values near an end](algorithm.md#outlying-values-near-an-end) to find a break, that segment is shorter than the series, and a factor that is estimated again leaves those values out too. With several tests, what one of the tests behind the break left out stays out.
+The boundaries are those of the segment in the test result. Where `run()` had to leave out [outlying values near an end](algorithm.md#outlying-values-near-an-end) to find a break, that segment is shorter than the series, and a factor that is estimated again leaves those values out too. With several tests, what any significant test left out stays out, also if it puts the break in another year.
 
 ```python
 NormalizationConfig(min_years_from_end=5)   # default — matches HomogenizationTest default

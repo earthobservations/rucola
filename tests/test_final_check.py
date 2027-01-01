@@ -477,8 +477,8 @@ def test_label_with_no_correction_left(final: int | str | None, group: str) -> N
         ([_found(1991, end=2019)], 2019),
         # Of several tests, what one of those behind the break left out stays out
         ([_found(1990), _found(1992, end=2019), _found(1988, end=2018)], 2018),
-        # A test that found another break says nothing about this one
-        ([_found(1990), _found(2005, end=2018)], 2020),
+        # Also of a test that puts its break in another year
+        ([_found(1990), _found(2005, end=2018)], 2018),
     ],
 )
 def test_values_left_out_by_the_retest_stay_out_of_the_factor(results: list[rucola.TestResult], last_year: int) -> None:
@@ -624,6 +624,45 @@ def test_normalize_leaves_out_values_at_a_year_the_check_did_not_use() -> None:
 
     assert moved.break_year == _BREAK
     assert moved.factor == pytest.approx(1.0)
+
+
+def test_normalize_leaves_out_what_a_test_with_another_year_left_out() -> None:
+    """A correction that moves keeps out what the test behind the old year left out."""
+    q = pl.Series("q", [-1.0 if y < _BREAK else 100.0 if y == _YEARS[-1] else 0.0 for y in _YEARS])
+    state = _state("A", [(4, 1970, 1.0)], q=q, results=[_found(1970, end=2019), _found(_BREAK)])
+    detection = rucola.DetectionResult(
+        station_detections={
+            "A": rucola.StationDetection(
+                station_id="A",
+                group="HC4",
+                annual_original=state.annual_original,
+                annual_corrected=state.annual_current,
+                years=_YEARS,
+                detections_by_step=state.detections_by_step,
+                corrections=state.corrections,
+            )
+        },
+        parameter="test",
+        mode="difference",
+    )
+
+    # 1970 is less than 10 years from the start, so the break moves to the other test's year
+    [moved] = detection.normalize(rucola.NormalizationConfig(min_years_from_end=10)).station_results["A"].corrections
+
+    assert moved.break_year == _BREAK
+    assert moved.factor == pytest.approx(1.0)
+
+
+def test_retest_leaves_out_what_a_test_with_another_year_left_out() -> None:
+    """The second test puts the break 15 years off, without the outlier in the last year."""
+    state = _state("A", [(2, _BREAK, 1.0)])
+    q = _steps((_BREAK, 1.0)).scatter(len(_YEARS) - 1, 8.0)
+    results = [_found(_BREAK), _found(1975, end=2019)]
+
+    _check({"A": state}, lambda *_: (q, results))
+
+    [correction] = state.corrections
+    assert correction.factor == pytest.approx(1.0)
 
 
 def test_retest_looks_past_outliers_at_the_ends(monkeypatch: pytest.MonkeyPatch) -> None:
