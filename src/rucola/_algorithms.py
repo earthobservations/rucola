@@ -83,6 +83,12 @@ def _first_differences(annual_wide: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def _years_with_value(series: pl.Series) -> int:
+    """Return an integer with one bit set for every row that has a value."""
+    # One byte per row, 0 or 1, so that & and bit_count() work on whole records
+    return int.from_bytes(bytes(series.is_not_null().to_list()))
+
+
 def build_correlation_cache(
     annual_wide: pl.DataFrame,
     min_overlap_years: int = 10,
@@ -105,26 +111,22 @@ def build_correlation_cache(
     if method == "first_difference":
         annual_wide = _first_differences(annual_wide)
     sub = annual_wide.select(station_cols)
-    cache: dict[str, dict[str, float]] = {}
+    present = {sid: _years_with_value(sub[sid]) for sid in station_cols}
+    cache: dict[str, dict[str, float]] = {sid: {} for sid in (station_cols if for_ids is None else for_ids)}
 
-    for sid_a in station_cols if for_ids is None else for_ids:
+    for sid_a, found in cache.items():
         others = [s for s in station_cols if s != sid_a]
         if not others:
-            cache[sid_a] = {}
             continue
 
-        # Compute correlations and overlap counts for all partners in one pass
-        col_a_valid = pl.col(sid_a).is_not_null()
-        row = sub.select(
-            [pl.corr(sid_a, s).alias(f"c_{s}") for s in others]
-            + [(col_a_valid & pl.col(s).is_not_null()).sum().alias(f"o_{s}") for s in others]
-        ).row(0, named=True)
-
-        cache[sid_a] = {
-            s: float(v)
-            for s in others
-            if (v := row[f"c_{s}"]) is not None and not math.isnan(float(v)) and row[f"o_{s}"] >= min_overlap_years
-        }
+        # One expression covers all partners, as one expression per partner is slow to build.
+        # They all keep the name of sid_a, so their results are collected into one list. sid_a
+        # comes first, as pl.corr(a, b) and pl.corr(b, a) can differ in the last bits.
+        row = sub.select(pl.concat_list(pl.corr(pl.col(sid_a), pl.col(others)))).item()
+        for sid_b, v in zip(others, row, strict=True):
+            if v is None or math.isnan(v) or (present[sid_a] & present[sid_b]).bit_count() < min_overlap_years:
+                continue
+            found[sid_b] = v
 
     return cache
 
@@ -272,13 +274,16 @@ def _align_to_common_period(
             continue
         total = sum(weights[j] for j in values)
         mean = sum(weights[j] * v for j, v in values.items()) / total
+        # What each neighbor k adds to the equation of every neighbor present this year
+        shares = [(k, weights[k] * (1.0 if mode == "difference" else other) / total) for k, other in values.items()]
         for j, v in values.items():
             # The linear equation for the constants, x_k being the unknowns:
             #   difference: sum_t (v_jt - x_j) = sum_t G_t,  G_t = sum_k w_k (v_kt - x_k) / W_t
             #   ratio:      sum_t x_j v_jt     = sum_t G_t,  G_t = sum_k w_k x_k v_kt / W_t
             matrix[j][j] += 1.0 if mode == "difference" else v
-            for k, other in values.items():
-                matrix[j][k] -= weights[k] * (1.0 if mode == "difference" else other) / total
+            equation = matrix[j]
+            for k, share in shares:
+                equation[k] -= share
             if mode == "difference":
                 rhs[j] += v - mean
 

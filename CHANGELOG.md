@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `latest` documentation is the newest release; the documentation of the `main` branch is published as `dev`.
 - The DWD integration tests have their own workflow. It runs weekly, on demand, and on pull requests that change `src/`, the integration tests or that workflow, but no longer on pushes. The check is not required for merging, since it can also fail when DWD revises its data or the network is unavailable.
 - STARS: documented that `alpha` applies to each year, not to the whole series, so its false-positive rate grows with the series length. The calculation is unchanged.
+- `run()` is faster, with the same results: about 1.3 times for 50 stations, 1.7 times for 100 and 2.3 times for 200 (3.8 s to 1.7 s on one 10-core machine; 70 years, `benchmarks/run.py`).
 
 ### Fixed
 

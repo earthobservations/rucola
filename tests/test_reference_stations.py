@@ -31,6 +31,7 @@ pytestmark = pytest.mark.unit
 Series = dict[int, float]
 
 _YEARS = range(1950, 2011)
+_LONG_YEARS = range(1700, 2000)  # more than 128 values
 _HUMP = range(1968, 1984)  # years in which station Y of the lonely pair is level
 _BREAK_YEAR = 1980
 _MISSING_YEAR = 1977
@@ -39,6 +40,7 @@ _SHARE_MISSING = 0.1
 _HIGH_CORRELATION = 0.7
 _MIN_NEIGHBORS = 4
 _SPY_OVERLAP = 7
+_OVERLAP = 15
 _STEP_3, _STEP_4, _STEP_6A, _STEP_6B = 3, 4, 61, 62  # keys of neighbors_by_step
 _STEP_6C = 63  # key of the re-test in detections_by_step
 _EARLIER, _LATER = 1970, 1990  # two breaks of a scripted station
@@ -249,6 +251,55 @@ def test_first_differences_need_consecutive_years() -> None:
     # Consecutive in both: 2001, 2002 and 2005, with identical changes
     assert build_correlation_cache(wide, 3, "first_difference")["A"]["B"] == pytest.approx(1.0)
     assert build_correlation_cache(wide, 4, "first_difference")["A"] == {}
+
+
+@pytest.mark.parametrize("method", ["raw", "first_difference"])
+@pytest.mark.parametrize("for_ids", [None, ["S5", "S1", "S8"], ["S4"]])
+def test_correlation_cache_matches_every_pair(method: CorrelationMethod, for_ids: list[str] | None) -> None:
+    """Every entry is, to the last bit, the correlation of the station with its partner, in this order."""
+    rng = random.Random(6)
+    years = list(_LONG_YEARS)
+    series = {
+        f"S{i}": {y: rng.gauss(0, 1) + y / 100 for y in years[rng.randrange(295) :] if rng.random() > _SHARE_MISSING}
+        for i in range(9)
+    }
+    wide = _wide(series, years)
+    # first_difference: a difference needs both years, so shift-and-subtract gives the same nulls
+    frame = wide if method == "raw" else wide.select("year", pl.exclude("year").diff())
+
+    cache = build_correlation_cache(wide, _OVERLAP, method, for_ids)
+
+    expected = {}
+    for a in for_ids or list(series):
+        expected[a] = {}
+        for b in series:
+            pair = frame.select(a, b) if a != b else frame.clear()
+            if len(pair.drop_nulls()) >= _OVERLAP:
+                expected[a][b] = pair.select(pl.corr(a, b)).item()
+    assert cache == expected
+    assert any(cache.values())
+    if for_ids is None:  # some pairs overlap too little, so the overlap counts matter
+        assert sum(map(len, cache.values())) < len(series) * (len(series) - 1)
+
+
+def test_identical_neighbors_tie_in_long_records() -> None:
+    """Of two identical neighbors the first is chosen, also where pl.corr depends on the argument order.
+
+    It does so for more than 128 values, so a correlation must not be taken over
+    from the partner's row.
+    """
+    for seed in range(40):
+        rng = random.Random(seed)
+        twin = {y: 10 + rng.gauss(0, 1) for y in _LONG_YEARS}
+        candidate = {y: v + rng.gauss(0, 1) for y, v in twin.items()}
+        series = {"D1": twin, "A": candidate, "D2": dict(twin)}
+        wide = _wide(series, list(_LONG_YEARS))
+
+        nbrs = select_neighbors(
+            "A", _rucola(series).stations, wide, max_neighbors=1, corr_cache=build_correlation_cache(wide)
+        )
+
+        assert [n.station_id for n in nbrs] == ["D1"], seed
 
 
 @pytest.mark.parametrize("method", ["raw", "first_difference"])

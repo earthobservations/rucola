@@ -671,17 +671,22 @@ class Rucola:
             as references, but not where they are tested. Stations that cannot
             be tested are missing from the returned dict.
             """
+            adjusted = adjusted or {}
             current = build_wide()
-            reference = current
-            if adjusted:
-                reference = current.with_columns(s.alias(sid) for sid, s in adjusted.items())
-            _corr_cache = None if adjusted else correlations(current)
+            reference = current.with_columns(s.alias(sid) for sid, s in adjusted.items())
+            # A station without an adjusted series is tested in the reference frame
+            # itself, so these stations share one cache
+            shared_cache = correlations(reference, [s for s in test_ids if s not in adjusted])
             results: dict[str, tuple[list[TestResult], list[NeighborInfo], pl.Series]] = {}
             for cid in test_ids:
                 if cid not in current.columns:
                     continue
-                wide = reference.with_columns(current[cid]) if adjusted else current
-                nbrs = neighbors_for(cid, wide, ref_ids, _corr_cache or correlations(wide, [cid]))
+                if cid in adjusted:
+                    wide = reference.with_columns(current[cid])
+                    corr_cache = correlations(wide, [cid])
+                else:
+                    wide, corr_cache = reference, shared_cache
+                nbrs = neighbors_for(cid, wide, ref_ids, corr_cache)
                 if not nbrs:
                     continue
                 ref = build_reference_series(wide, nbrs, cfg.mode)
