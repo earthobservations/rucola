@@ -106,6 +106,11 @@ instead (Peterson & Easterling 1994), in which a break affects only one value.
 A change is only taken between consecutive calendar years, and
 `min_overlap_years` then counts the changes both stations have.
 
+A correlation is undefined if either series is constant, up to rounding, over
+the shared years (or changes), so such a pair does not count. With
+`first_difference` this includes a series that rises or falls by the same amount
+every year.
+
 A station is tested only if at least `min_neighbors` (default 1) stations
 qualify.
 
