@@ -169,7 +169,8 @@ class RunConfig:
     max_gap_years :
         Stations with a consecutive null gap exceeding this are excluded.
     max_neighbors :
-        Maximum number of reference stations (default: 10).
+        Maximum number of reference stations (default: 10). With
+        ``target_neighbors_per_year`` there can be more.
     min_correlation :
         Minimum Pearson correlation to include a neighbor (default: 0.5).
     correlation_method :
@@ -222,6 +223,20 @@ class RunConfig:
         corrections; see [the final check](../guide/algorithm.md#final-check).
         The dropped corrections are listed in
         ``StationResult.dropped_by_final_check``.
+    target_neighbors_per_year :
+        Add reference stations beyond ``max_neighbors`` where records have gaps
+        (default: 0, off). The ``max_neighbors`` best correlated are kept; then,
+        going on down the ranking, a station is added if it has data in a year of
+        the candidate in which fewer than this many of the chosen ones have data.
+        It is a target, not a requirement: years that cannot reach it are still
+        used, and no station is left untested because of it (unlike with
+        ``min_neighbors``, which counts the neighbors of a station as a whole).
+        Added stations meet ``min_correlation``, ``min_overlap_years`` and
+        ``max_distance_km`` like the others. González-Rouco et al. (2001) use 5
+        to 10 references, so this departs from the paper. 5 is the value
+        studied; see [years with few
+        neighbors](../guide/algorithm.md#years-with-few-neighbors) for when it
+        helps and when it does harm.
 
     """
 
@@ -243,6 +258,7 @@ class RunConfig:
     break_window_years: int | None = None
     rank_by: RankBy = "relative_signal"
     final_check: bool = False
+    target_neighbors_per_year: int = 0
 
     def to_dict(self) -> dict:
         """Serialise to a JSON-compatible dict, without ``progress`` and ``on_step``.
@@ -636,6 +652,7 @@ class Rucola:
                 corr_cache=corr_cache,
                 correlation_method=cfg.correlation_method,
                 min_neighbors=cfg.min_neighbors,
+                target_neighbors_per_year=cfg.target_neighbors_per_year,
             )
 
         def _advance(step: int, desc: str) -> None:
@@ -1144,6 +1161,9 @@ class Rucola:
                 f"min_neighbors must be an integer from 1 to max_neighbors={cfg.max_neighbors}, "
                 f"got {cfg.min_neighbors!r}."
             )
+            raise ValueError(msg)
+        if not isinstance(cfg.target_neighbors_per_year, Integral) or cfg.target_neighbors_per_year < 0:
+            msg = f"target_neighbors_per_year must be an integer >= 0, got {cfg.target_neighbors_per_year!r}."
             raise ValueError(msg)
 
     def _check_station_ids(self, station_ids: list[str] | None) -> None:

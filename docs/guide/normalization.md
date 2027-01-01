@@ -151,6 +151,10 @@ A `BreakPredicate` is a callable object that receives a [`BreakInfo`][rucola.Bre
 
 Note that the `*Above` predicates differ at the boundary: `MagnitudeAbove` and `SignalAbove` are strict (`>`), while `NSignificantAbove` and `NeighborCountAbove` mean "at least `n`" (`>=`).
 
+With [`target_neighbors_per_year`](algorithm.md#years-with-few-neighbors) above 0,
+`NeighborCountAbove` counts the added reference stations too, also those that
+cover only a few years, so it says less about how many have data in any one year.
+
 `StepIn` matches the internal step number of a detection. Step 6 runs two passes, recorded as `61` (6a) and `62` (6b), so `StepIn({6})` matches nothing; use `StepIn({61, 62})`. Step 3 only classifies and records no detections, and steps 1 and 5 record breaks without correcting the series, so `StepIn({1, 3, 5})` matches nothing. Step 4 also records, without applying it, the further break of an `IC4` station, and step 6 keeps its passes on record when it does not apply them.
 
 ```python

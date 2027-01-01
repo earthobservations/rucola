@@ -203,6 +203,37 @@ def build_correlation_cache(
     return cache
 
 
+def _add_for_coverage(
+    ranked: list[NeighborInfo],
+    first: int,
+    annual_wide: pl.DataFrame,
+    candidate_id: str,
+    target: int,
+) -> list[NeighborInfo]:
+    """Return the ``first`` of the ranked neighbors and those needed to cover the candidate's years.
+
+    Going on down the ranking, a station is added if it has a value in a year of
+    the candidate in which fewer than ``target`` of the chosen ones have one.
+    """
+    own = _years_with_value(annual_wide[candidate_id].to_list())
+    # covered[i]: the years in which at least i + 1 chosen neighbors have a value. With a target
+    # above len(ranked) no year gets there, so more layers than that change nothing
+    covered = [0] * min(target, len(ranked) + 1)
+    chosen: list[NeighborInfo] = []
+    for rank, neighbor in enumerate(ranked):
+        needed = own & ~covered[-1]
+        if rank >= first and not needed:
+            break
+        years = _years_with_value(annual_wide[neighbor.station_id].to_list())
+        if rank >= first and not years & needed:
+            continue
+        chosen.append(neighbor)
+        for i in range(len(covered) - 1, 0, -1):
+            covered[i] |= covered[i - 1] & years
+        covered[0] |= years
+    return chosen
+
+
 def select_neighbors(  # noqa: C901, PLR0912, PLR0913
     candidate_id: str,
     stations: pl.DataFrame,
@@ -217,6 +248,7 @@ def select_neighbors(  # noqa: C901, PLR0912, PLR0913
     corr_cache: dict[str, dict[str, float]] | None = None,
     correlation_method: CorrelationMethod = "raw",
     min_neighbors: int = 1,
+    target_neighbors_per_year: int = 0,
 ) -> list[NeighborInfo]:
     """Select reference neighbors for a candidate station.
 
@@ -225,6 +257,12 @@ def select_neighbors(  # noqa: C901, PLR0912, PLR0913
     given, stations beyond that radius are excluded first. allowed_ids restricts
     the reference pool (used in steps 2–6 of the procedure). If fewer than
     min_neighbors stations qualify, none are returned.
+
+    At most ``max_neighbors`` are returned, the best correlated first, unless
+    ``target_neighbors_per_year`` is above 0. Then further stations follow, in the
+    order of their correlation, each of which has a value in a year of the
+    candidate (a row of ``annual_wide``) in which fewer than that many of the
+    chosen stations have one.
 
     ``correlation_method`` selects what is correlated, see
     ``build_correlation_cache``. A ``corr_cache`` must have been built with the
@@ -286,6 +324,8 @@ def select_neighbors(  # noqa: C901, PLR0912, PLR0913
     if len(neighbors) < min_neighbors:
         return []
     neighbors.sort(key=lambda n: n.correlation, reverse=True)
+    if target_neighbors_per_year > 0:
+        return _add_for_coverage(neighbors, max_neighbors, annual_wide, candidate_id, target_neighbors_per_year)
     return neighbors[:max_neighbors]
 
 

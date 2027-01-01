@@ -383,6 +383,11 @@ class NeighborCountAbove(BreakPredicate):
     The bound is inclusive (``>= n``), unlike :class:`MagnitudeAbove` and
     :class:`SignalAbove`, which are strict.
 
+    With ``RunConfig(target_neighbors_per_year=...)`` above 0, a reference can
+    have more than ``max_neighbors`` stations, some of which cover only a few
+    years. ``n`` counts all of them, so it says less about how many have data in
+    any one year.
+
     Parameters
     ----------
     n :
