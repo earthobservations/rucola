@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from rucola._algorithms import CorrectionMode, GroupLabel, NeighborInfo
     from rucola._homogeneity import TestResult
     from rucola._normalization import NormalizationConfig
+    from rucola._preprocessing import Resolution
 
 # Format of the saved results. Optional keys can be added without a new number.
 _SCHEMA_VERSION = 1
@@ -54,11 +55,25 @@ def _check_schema(d: dict) -> None:
 
 @dataclass
 class CorrectionRecord:
-    """One correction applied to a station's series."""
+    """One correction applied to a station's series.
+
+    ``monthly_factors`` holds the factors (ratio) or offsets (difference) of
+    January to December that :meth:`HomogenizationResult.estimate_monthly`
+    estimated, and ``None`` otherwise. :meth:`HomogenizationResult.apply_to`
+    then uses them for daily and monthly data, and ``factor`` for annual data.
+    """
 
     step: int  # procedure step (1–6) that detected the break; 0 for a manual override
     break_year: int  # first year of the post-break (corrected-to) segment
     factor: float  # multiplied with (ratio) or added to (difference) pre-break values
+    monthly_factors: list[float] | None = None
+
+    def to_dict(self) -> dict:
+        """Serialise to a JSON-compatible dict."""
+        d: dict[str, Any] = {"step": self.step, "break_year": self.break_year, "factor": self.factor}
+        if self.monthly_factors is not None:
+            d["monthly_factors"] = list(self.monthly_factors)
+        return d
 
 
 @dataclass
@@ -115,7 +130,7 @@ class StationResult:
         d = {
             "station_id": self.station_id,
             "group": self.group,
-            "corrections": [{"step": c.step, "break_year": c.break_year, "factor": c.factor} for c in self.corrections],
+            "corrections": [c.to_dict() for c in self.corrections],
             "neighbors_by_step": {
                 str(k): [
                     {
@@ -133,9 +148,7 @@ class StationResult:
             "years": self.years.to_list(),
         }
         if self.dropped_by_final_check:
-            d["dropped_by_final_check"] = [
-                {"step": c.step, "break_year": c.break_year, "factor": c.factor} for c in self.dropped_by_final_check
-            ]
+            d["dropped_by_final_check"] = [c.to_dict() for c in self.dropped_by_final_check]
         return d
 
     @classmethod
@@ -158,15 +171,15 @@ class StationResult:
         )
 
 
-def _neighbors_behind(result: StationResult) -> int:
-    """Count the reference stations as described in ``HomogenizationResult.summary``."""
+def _reference_stations(result: StationResult) -> list[NeighborInfo]:
+    """Return the reference stations as described in ``HomogenizationResult.summary``."""
     tested = result.neighbors_by_step
     if not tested:
-        return 0
+        return []
     step = max((c.step for c in result.corrections), default=0)
     if step == _STEP_6:
         step = _STEP_6B if _STEP_6B in tested else _STEP_6A
-    return len(tested.get(step, tested[max(tested)]))
+    return tested.get(step, tested[max(tested)])
 
 
 @dataclass
@@ -197,6 +210,7 @@ class HomogenizationResult:
         *,
         break_dates: Mapping[str, Mapping[int, date]] | None = None,
         mode: CorrectionMode | None = None,
+        resolution: Resolution | None = None,
     ) -> pl.DataFrame:
         """Apply each station's corrections to daily, monthly or annual data.
 
@@ -206,9 +220,13 @@ class HomogenizationResult:
         break in year Y applies to everything before 1 January Y, as for the
         annual series.
 
-        The factors are constant over the year: they cannot correct a shift that
-        differs between seasons, or changes in the daily distribution such as in
-        extremes. In difference mode the offset is in the unit of the annual
+        Without :meth:`estimate_monthly` the factors are constant over the year:
+        they cannot correct a shift that differs between seasons. With it,
+        monthly values get the factor of their month, and daily values a factor
+        that changes smoothly from day to day and whose mean over each calendar
+        month is the monthly factor; annual values still get ``factor``. Neither
+        corrects changes in the daily distribution such as in extremes. In
+        difference mode the offset is in the unit of the annual
         series, so it fits daily and monthly data only if the annual values are
         means, not totals. Offsets are not clipped; use ratio mode for
         quantities that cannot be negative.
@@ -233,6 +251,14 @@ class HomogenizationResult:
             ``"ratio"`` or ``"difference"``. Only needed for a result that does
             not record its ``mode``, and must not contradict it. For such a
             result, a mode that the annual series show to be wrong raises.
+        resolution :
+            ``"daily"``, ``"monthly"`` or ``"annual"``. Only matters after
+            :meth:`estimate_monthly`. ``None`` (default) detects it per station
+            as :func:`~rucola.compute_annual_totals` does, and raises where the
+            dates do not settle it: short or irregular series, sub-daily data,
+            and one value a year not dated 1 January or 31 December. A series of
+            January values only, dated 1 January, looks like annual data: pass
+            ``"monthly"`` for it.
 
         Returns
         -------
@@ -256,18 +282,86 @@ class HomogenizationResult:
         ValueError
             If the mode is unknown, `break_dates` is invalid, `values` holds
             several parameters, or a manual override has a factor that cannot be
-            applied (not finite, or negative in ratio mode).
+            applied (not finite, or negative in ratio mode). After
+            :meth:`estimate_monthly` also if the resolution is unknown or
+            contradicts the dates.
 
         """
         from rucola._apply import apply_corrections  # noqa: PLC0415
 
-        return apply_corrections(self, values, break_dates, mode)
+        return apply_corrections(self, values, break_dates, mode, resolution)
+
+    def estimate_monthly(self, monthly_values: pl.DataFrame) -> HomogenizationResult:
+        """Return a copy of the result whose corrections also have monthly factors.
+
+        Breaks, annual factors and annual series stay as they are. For each
+        correction the seasonal cycle of the break is estimated from monthly
+        values of the station and of its reference stations, smoothed, and
+        shrunk toward no cycle the noisier it is. The factors (ratio) or offsets
+        (difference) of January to December are stored in
+        :attr:`CorrectionRecord.monthly_factors`, which :meth:`apply_to` uses.
+
+        They agree with the annual correction of each segment between two
+        breaks: in difference mode the mean of the 12 offsets is the annual
+        offset; in ratio mode the mean of each month in the segment, corrected,
+        adds up to what the annual factor gives, so single years differ. A segment
+        whose correction stays constant while a later one gets monthly factors
+        agrees only approximately (up to about 1 % off).
+
+        Parameters
+        ----------
+        monthly_values :
+            The uncorrected monthly data behind the annual series, as for
+            :class:`~rucola.Rucola`: ``station_id``, ``date`` and ``value``, of
+            one parameter, of all stations, as the reference stations are needed
+            too: monthly totals or means, as they make up the annual series. Its
+            yearly means must match the annual values, or in ratio mode also its
+            yearly totals.
+            Stations that the result does not hold are ignored. Missing months
+            are fine.
+
+        Returns
+        -------
+        HomogenizationResult
+            A new result; this one is not changed. Monthly factors that it
+            already had are estimated again.
+
+        Warns
+        -----
+        UserWarning
+            Once, if corrections keep their constant factor: no data of the
+            station or of any reference station, no recorded reference stations,
+            two manual overrides in one year, a factor of 0, or too few values.
+            A correction needs 8 calendar months with at least 3 values both
+            between it and the break before, and after the station's *last*
+            break. If too few values follow the last break, earlier corrections
+            are compared with the latest period that has enough, and that one and
+            later ones stay constant. Also if corrections
+            were estimated without some of the reference stations, for
+            example after ``RunConfig(station_ids=...)``. Also if the
+            ``parameter`` differs from the result's.
+
+        Raises
+        ------
+        TypeError
+            If `monthly_values` is a LazyFrame.
+        ValueError
+            If the data are not monthly, hold several parameters, do not fit the
+            annual series of a station (for example another unit) or look
+            already corrected, or if the result does not record its ``mode``.
+
+        """
+        from rucola._monthly import estimate_monthly  # noqa: PLC0415
+
+        return estimate_monthly(self, monthly_values)
 
     @property
     def corrections(self) -> pl.DataFrame:
         """All applied corrections across all stations, flat DataFrame.
 
-        Columns: station_id, step, break_year, factor.
+        Columns: station_id, step, break_year, factor, and after
+        :meth:`estimate_monthly` also monthly_factors (a list from January to
+        December, null where the correction stayed constant).
         """
         records = [
             {
@@ -288,7 +382,11 @@ class HomogenizationResult:
                     "factor": pl.Float64,
                 },
             )
-        return pl.DataFrame(records).sort("station_id", "step", "break_year")
+        frame = pl.DataFrame(records)
+        monthly = [c.monthly_factors for res in self.station_results.values() for c in res.corrections]
+        if any(m is not None for m in monthly):
+            frame = frame.with_columns(pl.Series("monthly_factors", monthly, dtype=pl.List(pl.Float64)))
+        return frame.sort("station_id", "step", "break_year")
 
     @property
     def summary(self) -> pl.DataFrame:
@@ -306,7 +404,7 @@ class HomogenizationResult:
                 "group": res.group,
                 "n_corrections": res.n_corrections,
                 "break_years": res.break_years,
-                "n_neighbors": _neighbors_behind(res),
+                "n_neighbors": len(_reference_stations(res)),
             }
             for sid, res in self.station_results.items()
         ]
@@ -485,7 +583,7 @@ class StationDetection:
                 ]
                 for k, v in self.neighbors_by_step.items()
             },
-            "corrections": [{"step": c.step, "break_year": c.break_year, "factor": c.factor} for c in self.corrections],
+            "corrections": [c.to_dict() for c in self.corrections],
         }
 
     @classmethod
