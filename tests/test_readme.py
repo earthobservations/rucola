@@ -77,9 +77,17 @@ def test_quickstart_daily_example_finds_the_break(doc_globs: dict[str, Any]) -> 
 
 
 def test_corrections_guide_example(doc_globs: dict[str, Any]) -> None:
-    """The daily-data example of the corrections guide runs and corrects station A."""
-    (block,) = grab_code_blocks(_CORRECTIONS.read_text())
-    exec(compile(block, "<corrections>", "exec"), doc_globs)  # noqa: S102
+    """The examples of the corrections guide run and correct station A."""
+    constant, monthly = grab_code_blocks(_CORRECTIONS.read_text())
+    exec(compile(constant, "<corrections>", "exec"), doc_globs)  # noqa: S102
     (correction,) = doc_globs["result"].corrections.to_dicts()
     assert (correction["station_id"], correction["break_year"]) == ("A", 2006)
     assert doc_globs["corrected"].height == doc_globs["daily"].height
+
+    # The second example continues the first
+    exec(compile(monthly, "<corrections-monthly>", "exec"), doc_globs)  # noqa: S102
+    (correction,) = [c for c in doc_globs["result"].corrections.to_dicts() if c["station_id"] == "A"]
+    assert correction["break_year"] == 1995  # noqa: PLR2004
+    offsets = correction["monthly_factors"]
+    assert offsets[6] == pytest.approx(1.6, abs=0.25)
+    assert offsets[0] == pytest.approx(0.0, abs=0.25)

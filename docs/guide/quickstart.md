@@ -79,7 +79,7 @@ print(homogenized.corrections)  # only A, 2006: earlier values times about 1.33
 homogenized_daily = homogenized.apply_to(daily)
 ```
 
-See [correcting daily and monthly data](corrections.md) for exact break dates and the limits of constant factors.
+See [correcting daily and monthly data](corrections.md) for exact break dates and monthly factors.
 
 For temperature, use `compute_monthly_means` and `compute_annual_means`, and `RunConfig(mode="difference")`.
 
