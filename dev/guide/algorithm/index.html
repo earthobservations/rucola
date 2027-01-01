@@ -669,6 +669,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#benchmark-on-simulated-networks" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Benchmark on simulated networks
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#references" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1193,6 +1204,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#benchmark-on-simulated-networks" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Benchmark on simulated networks
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#references" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1597,6 +1619,160 @@ by the ratio factor:</p>
 before the break:</p>
 <div class="arithmatex">\[T_t^{\text{corr}} = T_t + f_{\text{diff}}, \quad t &lt; t_{\text{break}}\]</div>
 <p>In both modes the values from the break year onwards are left unchanged.</p>
+<h2 id="benchmark-on-simulated-networks">Benchmark on simulated networks<a class="headerlink" href="#benchmark-on-simulated-networks" title="Permanent link">&para;</a></h2>
+<p><code>benchmarks/procedure.py</code> runs the whole procedure on simulated station networks
+with known breaks, for every test and consensus rule:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>benchmarks.procedure
+</code></pre></div>
+<p>Each network has 10 stations with 60 years of annual values: a regional signal
+that all share, a spatially correlated local part and noise of each station. Half
+of the stations have breaks, 30 % of those two; sizes are 0.3–1.0 °C
+(difference mode) or factors of e^0.08 to e^0.25 (ratio mode), and breaks lie at
+least 7 years from the ends and 10 from each other. "With gaps" adds a common
+trend, later starts, earlier ends and missing years. A break counts as found if
+a correction lies within 2 years of it. The true series is the one at the level
+of the last segment, and no constant offset is removed from the errors.</p>
+<p>With the default SNHT, 60 networks per row (about 390 breaks):</p>
+<table>
+<thead>
+<tr>
+<th>Networks</th>
+<th>Breaks found</th>
+<th>Break-free stations corrected</th>
+<th>RMSE of broken series, raw → corrected</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>difference, complete</td>
+<td>92 %</td>
+<td>23 %</td>
+<td>0.51 → 0.08 °C</td>
+</tr>
+<tr>
+<td>difference, with gaps</td>
+<td>90 %</td>
+<td>18 %</td>
+<td>0.50 → 0.09 °C</td>
+</tr>
+<tr>
+<td>ratio, complete</td>
+<td>88 %</td>
+<td>21 %</td>
+<td>12.6 → 2.4 % of the mean</td>
+</tr>
+<tr>
+<td>ratio, with gaps</td>
+<td>87 %</td>
+<td>14 %</td>
+<td>12.5 → 2.4 % of the mean</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Stations without a break are often corrected too.</strong> In the scenario
+"no-breaks", where no station has a break, SNHT corrects 3–4 % of the stations,
+about what <code>alpha=0.05</code> with the edge guard leads to expect. With breaks in half
+of the stations it is 14–23 %. The main cause is the breaks in the neighbors:
+they are part of the reference series, so a break of a neighbor can show up in
+the Q-series of a station that has none. These corrections are mostly small (they
+add an error of 0.03–0.04 °C or 0.6–0.9 % on average over all break-free
+stations), but they are changes to series that were right. Few broken series end
+up further from the truth than before (0–1 %).</p>
+<p>Other tests and consensus rules, all in difference mode with complete records.
+"All six" runs all tests with the given <code>run_consensus</code>; "skip" normalizes with
+the same <code>consensus</code> and <code>tiebreak="skip"</code> instead of the default normalization.</p>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Breaks found</th>
+<th>Break-free stations corrected</th>
+<th>RMSE of broken series</th>
+<th>Stations corrected in networks without breaks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SNHT or Worsley alone</td>
+<td>92 %</td>
+<td>23 %</td>
+<td>0.08 °C</td>
+<td>4 %</td>
+</tr>
+<tr>
+<td>Easterling–Peterson alone</td>
+<td>85 %</td>
+<td>9 %</td>
+<td>0.09 °C</td>
+<td>4 %</td>
+</tr>
+<tr>
+<td>Buishand alone</td>
+<td>84 %</td>
+<td>21 %</td>
+<td>0.10 °C</td>
+<td>6 %</td>
+</tr>
+<tr>
+<td>STARS alone</td>
+<td>79 %</td>
+<td>26 %</td>
+<td>0.14 °C</td>
+<td>11 %</td>
+</tr>
+<tr>
+<td>Pettitt alone</td>
+<td>76 %</td>
+<td>18 %</td>
+<td>0.12 °C</td>
+<td>2 %</td>
+</tr>
+<tr>
+<td>All six, <code>"any"</code></td>
+<td>90 %</td>
+<td>37 %</td>
+<td>0.09 °C</td>
+<td>17 %</td>
+</tr>
+<tr>
+<td>All six, <code>"any"</code>, skip</td>
+<td>73 %</td>
+<td>24 %</td>
+<td>0.17 °C</td>
+<td>16 %</td>
+</tr>
+<tr>
+<td>All six, <code>"majority"</code></td>
+<td>89 %</td>
+<td>14 %</td>
+<td>0.08 °C</td>
+<td>2 %</td>
+</tr>
+<tr>
+<td>All six, <code>"majority"</code>, skip</td>
+<td>70 %</td>
+<td>6 %</td>
+<td>0.17 °C</td>
+<td>1 %</td>
+</tr>
+<tr>
+<td>All six, <code>"unanimous"</code></td>
+<td>75 %</td>
+<td>3 %</td>
+<td>0.13 °C</td>
+<td>0 %</td>
+</tr>
+<tr>
+<td>All six, <code>"unanimous"</code>, skip</td>
+<td>58 %</td>
+<td>1 %</td>
+<td>0.22 °C</td>
+<td>0 %</td>
+</tr>
+</tbody>
+</table>
+<p>These numbers describe this simulation, with a shared signal and independent
+noise from year to year; real networks can be harder.</p>
 <h2 id="references">References<a class="headerlink" href="#references" title="Permanent link">&para;</a></h2>
 <ul>
 <li>González-Rouco et al. (2001), <em>J. Climate</em> 14(5):964–978. <a href="https://doi.org/10.1175/1520-0442(2001)014&lt;0964:QCAHOP&gt;2.0.CO;2">doi:10.1175/1520-0442(2001)014&lt;0964:QCAHOP&gt;2.0.CO;2</a></li>

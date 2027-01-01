@@ -807,6 +807,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#benchmarks" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Benchmarks
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#security-and-hygiene" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -947,6 +958,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#benchmarks" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Benchmarks
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#security-and-hygiene" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1028,20 +1050,26 @@ and Python 3.12 with the oldest supported Polars, DuckDB and PyArrow releases.</
 pull requests that change <code>src/</code>, the integration tests or that workflow. This check is not required
 for merging: a failure can come from your change, but also from DWD revising its data or from the
 network.</p>
+<h2 id="benchmarks">Benchmarks<a class="headerlink" href="#benchmarks" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>benchmarks.procedure<span class="w">                            </span><span class="c1"># the procedure on networks with known breaks</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>uv<span class="w"> </span>run<span class="w"> </span>--with-editable<span class="w"> </span>.<span class="w"> </span>benchmarks/critical_values.py<span class="w">           </span><span class="c1"># false-positive rates of the tests</span>
+</code></pre></div>
+<p><code>tests/test_benchmark.py</code> is a small version of the first one and runs with the slow tests. See
+<a href="../guide/algorithm/#benchmark-on-simulated-networks">the benchmark results</a>.</p>
 <h2 id="security-and-hygiene">Security and hygiene<a class="headerlink" href="#security-and-hygiene" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>poe<span class="w"> </span>audit<span class="w">             </span><span class="c1"># scan dependencies for vulnerabilities (uv audit)</span>
-<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>poe<span class="w"> </span>deptry<span class="w">            </span><span class="c1"># check for unused/missing dependencies</span>
-<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>poe<span class="w"> </span>zizmor<span class="w">            </span><span class="c1"># audit GitHub Actions workflows</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>poe<span class="w"> </span>audit<span class="w">             </span><span class="c1"># scan dependencies for vulnerabilities (uv audit)</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>poe<span class="w"> </span>deptry<span class="w">            </span><span class="c1"># check for unused/missing dependencies</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>poe<span class="w"> </span>zizmor<span class="w">            </span><span class="c1"># audit GitHub Actions workflows</span>
 </code></pre></div>
 <h2 id="project-layout">Project layout<a class="headerlink" href="#project-layout" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>src/rucola/
-<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>├── __init__.py          # Rucola, RunConfig — public API and 6-step procedure
-<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>├── _algorithms.py       # haversine, Q-series, neighbor selection, correction
-<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>├── _homogeneity.py      # SNHT, Buishand, Pettitt, Worsley, Easterling-Peterson, STARS
-<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>├── _normalization.py    # NormalizationConfig, Normalizer
-<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>├── _preprocessing.py    # input cleaning, winsorize_outliers, monthly/annual aggregation
-<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>├── _results.py          # DetectionResult, HomogenizationResult, serialization
-<a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>└── preprocessing.py     # public preprocessing API
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>src/rucola/
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>├── __init__.py          # Rucola, RunConfig — public API and 6-step procedure
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>├── _algorithms.py       # haversine, Q-series, neighbor selection, correction
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>├── _homogeneity.py      # SNHT, Buishand, Pettitt, Worsley, Easterling-Peterson, STARS
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>├── _normalization.py    # NormalizationConfig, Normalizer
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>├── _preprocessing.py    # input cleaning, winsorize_outliers, monthly/annual aggregation
+<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>├── _results.py          # DetectionResult, HomogenizationResult, serialization
+<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>└── preprocessing.py     # public preprocessing API
 </code></pre></div>
 <h2 id="pull-requests">Pull requests<a class="headerlink" href="#pull-requests" title="Permanent link">&para;</a></h2>
 <ul>

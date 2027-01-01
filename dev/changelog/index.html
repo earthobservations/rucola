@@ -1039,6 +1039,7 @@ and this project adheres to <a href="https://semver.org/spec/v2.0.0.html">Semant
 <li><code>winsorize_outliers(wet_threshold=...)</code>.</li>
 <li><code>RunConfig(correlation_method="first_difference")</code> to select and weight reference stations by the correlation of year-to-year changes (default <code>"raw"</code>), <code>RunConfig.min_overlap_years</code> (default 10) and <code>RunConfig.min_neighbors</code> (default 1).</li>
 <li>Documentation: a daily-data-to-homogenized-series example.</li>
+<li>Documentation: how well the procedure finds and corrects breaks in simulated networks, including how often it corrects stations without a break (<code>benchmarks/procedure.py</code>).</li>
 <li>Python 3.15 support.</li>
 <li>Project links (documentation, repository, issues, changelog) and more keywords and classifiers in the package metadata, shown on PyPI from the next release.</li>
 <li><code>p_value(test_result)</code>: a p-value comparable between tests (all built-in tests but STARS), <code>RunConfig(rank_by="p_value")</code> to take the break year from the test with the smallest one, and <code>RunConfig(break_window_years=...)</code> to make tests agree on the year during detection. Both options are off by default. Ranking by p-value is mostly less accurate at locating breaks (see the normalization guide).</li>
