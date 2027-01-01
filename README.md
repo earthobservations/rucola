@@ -1,4 +1,4 @@
-<p align="center"><img src="https://upload.wikimedia.org/wikipedia/commons/8/8d/Rukola.JPG" alt="rucola" width="400"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/earthobservations/rucola/main/docs/assets/logo.svg" alt="rucola" width="400"></p>
 
 # rucola
 
