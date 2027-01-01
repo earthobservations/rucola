@@ -1331,6 +1331,10 @@ a good neighbor can be rejected because the candidate has a break.
 instead (Peterson &amp; Easterling 1994), in which a break affects only one value.
 A change is only taken between consecutive calendar years, and
 <code>min_overlap_years</code> then counts the changes both stations have.</p>
+<p>A correlation is undefined if either series is constant, up to rounding, over
+the shared years (or changes), so such a pair does not count. With
+<code>first_difference</code> this includes a series that rises or falls by the same amount
+every year.</p>
 <p>A station is tested only if at least <code>min_neighbors</code> (default 1) stations
 qualify.</p>
 <h2 id="statistical-tests">Statistical tests<a class="headerlink" href="#statistical-tests" title="Permanent link">&para;</a></h2>
