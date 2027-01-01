@@ -628,6 +628,45 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#final-check" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Final check
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Final check">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#effect" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Effect
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#caveats" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Caveats
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#correction" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1163,6 +1202,45 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#final-check" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Final check
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Final check">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#effect" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Effect
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#caveats" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Caveats
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#correction" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1583,6 +1661,136 @@ run.</p>
 <p>Stations with fewer non-null years than <code>min_series_years</code>, or
 with a consecutive null gap exceeding <code>max_gap_years</code>, are labelled
 <strong>INSUFFICIENT_DATA</strong> and skipped entirely.</p>
+<h2 id="final-check">Final check<a class="headerlink" href="#final-check" title="Permanent link">&para;</a></h2>
+<p><code>RunConfig(final_check=True)</code> tests every correction once more after the six
+steps. It is <strong>off by default and not part of González-Rouco et al. (2001)</strong>.</p>
+<p>It addresses the <a href="#benchmark-on-simulated-networks">stations without a break that get corrected</a>
+because their neighbors have breaks: the reference series of steps 2 and 4 still
+contain breaks of their own. After step 6 most of these are corrected, so a
+correction can be tested against better references:</p>
+<ol>
+<li>For each correction, take the original series with the station's <em>other</em>
+   corrections applied and test it against references from the corrected series of
+   all stations (not only the homogeneous ones).</li>
+<li>The correction is confirmed if the tests find a break, with <code>run_consensus</code> as
+   in the steps, within 2 years of it. Of a station's unconfirmed corrections the
+   one with the weakest signal is dropped, and the rest are tested again.</li>
+<li>The factors of the corrections that are left are estimated again, against the
+   same references. As in the steps, the values that a test left out to get past
+   <a href="#outlying-values-near-an-end">outliers near an end</a> stay out, here for every
+   test that finds a break within those 2 years.</li>
+<li>All of this is repeated with the series as they are now until nothing is
+   dropped. The check only drops corrections, so this ends. The factors are those
+   of the last round, relative to the references as corrected before it.</li>
+</ol>
+<p>A correction that cannot be tested stays as it is. The check adds no break and
+moves none.</p>
+<p>A station that loses a correction is tested once more, with what is left, and
+labelled by the outcome: <code>H4</code> or <code>I4</code> without a correction, <code>HC4</code> or <code>IC4</code>
+(<code>HC5</code> or <code>IC5</code> if step 5 had tested it) with one. So <code>I4</code> here means that the
+check did not confirm the correction, but the series still shows a break, for
+example in another year. Other stations keep their label, and the re-test of
+step 6 (<code>63</code> in <code>detections_by_step</code>) still describes the series after step 6.</p>
+<p>The dropped corrections are listed, with the factors they had, in
+<code>StationResult.dropped_by_final_check</code>; in the <code>DetectionResult</code> their
+<code>DetectionRecord.final_check</code> is <code>"dropped"</code>, and <code>to_markdown()</code> marks them.</p>
+<p><code>normalize()</code> does not run the check again. It filters the corrections that are
+left, by the test results of the step that found them and by their new factors. If
+it rejects one of two corrections of a station, it estimates the other without it.</p>
+<h3 id="effect">Effect<a class="headerlink" href="#effect" title="Permanent link">&para;</a></h3>
+<p>Simulated as in the <a href="#benchmark-on-simulated-networks">benchmark</a>, SNHT, 600
+networks per row (about 3,900 breaks with 10 stations, 2,000 with 5), without →
+with the check:</p>
+<table>
+<thead>
+<tr>
+<th>Networks of 10 stations</th>
+<th>Breaks found</th>
+<th>Break-free stations corrected</th>
+<th>RMSE of broken series</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>difference, complete</td>
+<td>92 → 92 %</td>
+<td>21 → 8 %</td>
+<td>0.081 → 0.070 °C</td>
+</tr>
+<tr>
+<td>difference, with gaps</td>
+<td>90 → 89 %</td>
+<td>22 → 8 %</td>
+<td>0.095 → 0.082 °C</td>
+</tr>
+<tr>
+<td>ratio, complete</td>
+<td>91 → 91 %</td>
+<td>19 → 7 %</td>
+<td>2.27 → 2.03 % of the mean</td>
+</tr>
+<tr>
+<td>ratio, with gaps</td>
+<td>89 → 88 %</td>
+<td>20 → 8 %</td>
+<td>2.49 → 2.25 % of the mean</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Networks of 5 stations</th>
+<th>Breaks found</th>
+<th>Break-free stations corrected</th>
+<th>RMSE of broken series</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>difference, complete</td>
+<td>87 → 85 %</td>
+<td>29 → 16 %</td>
+<td>0.128 → 0.112 °C</td>
+</tr>
+<tr>
+<td>difference, with gaps</td>
+<td>82 → 80 %</td>
+<td>31 → 17 %</td>
+<td>0.147 → 0.137 °C</td>
+</tr>
+<tr>
+<td>ratio, complete</td>
+<td>84 → 83 %</td>
+<td>30 → 20 %</td>
+<td>3.57 → 3.23 % of the mean</td>
+</tr>
+<tr>
+<td>ratio, with gaps</td>
+<td>80 → 78 %</td>
+<td>27 → 16 %</td>
+<td>3.96 → 3.65 % of the mean</td>
+</tr>
+</tbody>
+</table>
+<p>In networks without any break, 3–4 % of the stations are corrected with or
+without the check.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>benchmarks.procedure<span class="w"> </span>--final-check<span class="w"> </span>--networks<span class="w"> </span><span class="m">600</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>benchmarks.procedure<span class="w"> </span>--final-check<span class="w"> </span>--networks<span class="w"> </span><span class="m">600</span><span class="w"> </span>--stations<span class="w"> </span><span class="m">5</span>
+</code></pre></div>
+<h3 id="caveats">Caveats<a class="headerlink" href="#caveats" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>It drops much of what is corrected in real data.</strong> On the DWD annual data of
+  Saxony used in the test suite (December 2026), 44 temperature corrections become
+  18 (59 % fewer) and 151 precipitation corrections become 82 (46 % fewer).
+  Without a known truth there is no telling how many of the dropped ones were
+  real. 15 temperature and 33 precipitation stations are left uncorrected but
+  labelled <code>I4</code>.</li>
+<li>Small networks gain less and lose more true breaks, see the second table.</li>
+<li>Not measured: more than two breaks per station, century-long records, noise
+  that depends on the previous year, gradual changes, and other tests than SNHT.</li>
+<li><code>run()</code> takes longer: about 1.5 to 1.8 times as long on the DWD data.</li>
+</ul>
 <h2 id="correction">Correction<a class="headerlink" href="#correction" title="Permanent link">&para;</a></h2>
 <p>Once breaks are detected, corrections are applied by <code>DetectionResult.normalize()</code>.
 The <code>NormalizationConfig</code> controls:</p>
@@ -1624,7 +1832,7 @@ before the break:</p>
 <h2 id="benchmark-on-simulated-networks">Benchmark on simulated networks<a class="headerlink" href="#benchmark-on-simulated-networks" title="Permanent link">&para;</a></h2>
 <p><code>benchmarks/procedure.py</code> runs the whole procedure on simulated station networks
 with known breaks, for every test and consensus rule:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>benchmarks.procedure
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>benchmarks.procedure
 </code></pre></div>
 <p>Each network has 10 stations with 60 years of annual values: a regional signal
 that all share, a spatially correlated local part and noise of each station. Half
@@ -1679,7 +1887,8 @@ they are part of the reference series, so a break of a neighbor can show up in
 the Q-series of a station that has none. These corrections are mostly small (they
 add an error of 0.03–0.04 °C or 0.6–0.9 % on average over all break-free
 stations), but they are changes to series that were right. Few broken series end
-up further from the truth than before (0–1 %).</p>
+up further from the truth than before (0–1 %). The optional
+<a href="#final-check">final check</a> reduces these corrections.</p>
 <p>Other tests and consensus rules, all in difference mode with complete records.
 "All six" runs all tests with the given <code>run_consensus</code>; "skip" normalizes with
 the same <code>consensus</code> and <code>tiebreak="skip"</code> instead of the default normalization.</p>

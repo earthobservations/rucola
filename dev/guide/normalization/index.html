@@ -1277,9 +1277,11 @@
 <li><strong>Magnitude filter</strong> — <code>min_correction_magnitude</code> discards trivially small corrections (<code>|factor − 1|</code> in ratio mode, <code>|factor|</code> in difference mode).</li>
 <li><strong>Predicate</strong> — an optional <code>BreakPredicate</code> expression that can inspect all break properties and return <code>True</code> (accept) or <code>False</code> (discard).</li>
 </ol>
+<p>With <a href="../algorithm/#final-check"><code>RunConfig(final_check=True)</code></a>, <code>run()</code> has already dropped the breaks it did not confirm, so normalization cannot apply them.</p>
 <p>A break keeps the year <code>run()</code> used as long as a passing test puts it there. Only if the filters leave no such test (for example a stricter <code>min_years_from_end</code>) does it move to the year of the passing test with the highest signal.</p>
 <h3 id="factors-build-on-each-other">Factors build on each other<a class="headerlink" href="#factors-build-on-each-other" title="Permanent link">&para;</a></h3>
 <p><code>run()</code> estimates each factor on the series with the earlier corrections. So if you reject one, or a break moves, the later factors of that station are estimated again, against the same reference series, from the Q-series stored with each detection. The reference series themselves are not rebuilt, neither for this station nor for stations that used it as a reference.</p>
+<p>After the <a href="../algorithm/#final-check">final check</a> each factor is relative to the series with <em>all</em> other corrections of the station, so rejecting one re-estimates the others, earlier or later.</p>
 <p>Results saved by rucola 0.1.0 have no stored Q-series. They normalize as before as long as nothing earlier is rejected; otherwise the factor from <code>run()</code> is used and a warning is issued, and a break is rejected rather than moved.</p>
 <h3 id="cap">Cap<a class="headerlink" href="#cap" title="Permanent link">&para;</a></h3>
 <p>By default all breaks that pass are applied. With <code>max_corrections_per_station</code> set, those with the strongest evidence are kept (smallest <a href="#p-values">p-value</a>, then highest relative signal) and their factors are estimated without the others.</p>
