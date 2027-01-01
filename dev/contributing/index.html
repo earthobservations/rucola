@@ -1051,6 +1051,7 @@ network.</p>
 <h2 id="benchmarks">Benchmarks<a class="headerlink" href="#benchmarks" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>benchmarks.procedure<span class="w">                            </span><span class="c1"># the procedure on networks with known breaks</span>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>uv<span class="w"> </span>run<span class="w"> </span>--with-editable<span class="w"> </span>.<span class="w"> </span>benchmarks/critical_values.py<span class="w">           </span><span class="c1"># false-positive rates of the tests</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>uv<span class="w"> </span>run<span class="w"> </span>--with-editable<span class="w"> </span>.<span class="w"> </span>benchmarks/run.py<span class="w">                       </span><span class="c1"># run time for 50, 100 and 200 stations</span>
 </code></pre></div>
 <p><code>tests/test_benchmark.py</code> is a small version of the first one and runs with the slow tests. See
 <a href="../guide/algorithm/#benchmark-on-simulated-networks">the benchmark results</a>.</p>
