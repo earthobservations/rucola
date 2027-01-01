@@ -38,6 +38,7 @@ class _Scenario:
     n_stations: int
     expected_groups: dict[str, int]
     expected_corrections: int
+    expected_final_check: int  # corrections left with final_check=True
     min_factor: float
     max_factor: float
 
@@ -58,6 +59,7 @@ _PRECIPITATION = _Scenario(
         "UNTESTABLE": 0,
     },
     expected_corrections=151,
+    expected_final_check=82,
     min_factor=0.5,  # multiplicative; < 0.5 or > 2.0 is physically implausible
     max_factor=2.0,
 )
@@ -78,6 +80,7 @@ _TEMPERATURE = _Scenario(
         "UNTESTABLE": 0,
     },
     expected_corrections=44,
+    expected_final_check=18,
     min_factor=-10.0,  # additive °C offset; ±10°C is the physical plausibility bound
     max_factor=10.0,
 )
@@ -115,6 +118,12 @@ def _run_scenario(scenario: _Scenario) -> None:
     total_corrections = sum(len(d.corrections) for d in result.station_detections.values())
     assert abs(total_corrections - scenario.expected_corrections) <= _CORRECTION_TOLERANCE, (
         f"Expected ~{scenario.expected_corrections} corrections, got {total_corrections}"
+    )
+
+    checked = r.run(rucola.RunConfig(mode=scenario.mode, final_check=True))
+    left = sum(len(d.corrections) for d in checked.station_detections.values())
+    assert abs(left - scenario.expected_final_check) <= _CORRECTION_TOLERANCE, (
+        f"Expected ~{scenario.expected_final_check} corrections after the final check, got {left}"
     )
 
     max_year: int = values.select(pl.col("date").dt.year().max()).item()

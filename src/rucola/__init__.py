@@ -22,6 +22,7 @@ from rucola._algorithms import (
     CorrelationMethod,
     GroupLabel,
     NeighborInfo,
+    _describe_columns,
     apply_correction,
     build_correlation_cache,
     build_distance_cache,
@@ -30,6 +31,7 @@ from rucola._algorithms import (
     compute_q_series,
     select_neighbors,
 )
+from rucola._final_check import final_check
 from rucola._homogeneity import (
     BuishandTest,
     EasterlingPetersonTest,
@@ -67,7 +69,7 @@ from rucola._results import (
     _package_version,
     _plain,
 )
-from rucola._significance import RankBy, p_value, strongest  # noqa: F401
+from rucola._significance import RankBy, p_value, strength, strongest  # noqa: F401
 from rucola.preprocessing import (  # noqa: F401
     compute_annual_means,
     compute_annual_totals,
@@ -209,6 +211,15 @@ class RunConfig:
         Optional callback ``on_step(step, description)``, called each time a
         step finishes. It receives 2 to 6 as those steps are about to start,
         then 7 with the description ``"done"``. It is never called with 1.
+        The final check runs before the call with 7 and has none of its own.
+    final_check :
+        Test every correction once more after the six steps, drop those that no
+        break within two years confirms, and estimate the others again (default:
+        ``False``). This is not part of González-Rouco et al. (2001). It corrects
+        far fewer stations that have no break, but also drops some true
+        corrections; see [the final check](../guide/algorithm.md#final-check).
+        The dropped corrections are listed in
+        ``StationResult.dropped_by_final_check``.
 
     """
 
@@ -229,6 +240,7 @@ class RunConfig:
     min_neighbors: int = 1
     break_window_years: int | None = None
     rank_by: RankBy = "relative_signal"
+    final_check: bool = False
 
     def to_dict(self) -> dict:
         """Serialise to a JSON-compatible dict, without ``progress`` and ``on_step``.
@@ -490,6 +502,14 @@ class Rucola:
                    sub-series, then correct the earlier break on the full series.
                    → groups HCC6 or ICC6. If the passes do not give two
                    corrections, the one of step 2 or 4 is kept (IC4, IC5).
+
+        Final check (only with ``RunConfig(final_check=True)``, not in the paper):
+        each correction is tested again on the original series with the other
+        corrections of the station applied, against references from the corrected
+        series of all stations. Corrections without a break within two years are
+        dropped, the weakest first, and the others estimated again. This repeats
+        until nothing is dropped. A station that loses a correction is labelled
+        by one more test of its series.
 
         A station that cannot be tested at a step (fewer than ``min_neighbors``
         neighbors in the pool, or a Q-series too short for the tests) does not
@@ -945,6 +965,43 @@ class Rucola:
                 was_applied=False,
             )
             states[cid].group = "ICC6" if still_inh else "HCC6"
+
+        # ── Final check (optional) ────────────────────────────────────────
+        # Of the current frame: the check tests one station at a time against the same others
+        columns: dict[str, Any] = {}
+
+        def check_frame() -> pl.DataFrame:
+            wide = build_wide()
+            columns.update(_describe_columns(wide, cfg.min_overlap_years, cfg.correlation_method))
+            return wide
+
+        def retest(wide: pl.DataFrame, cid: str, series: pl.Series) -> tuple[pl.Series, list[TestResult]] | None:
+            """Test `series` of station cid against the other columns of `wide`."""
+            wide = wide.with_columns(series.alias(cid))
+            own = _describe_columns(wide.select("year", cid), cfg.min_overlap_years, cfg.correlation_method)
+            corr_cache = build_correlation_cache(
+                wide, cfg.min_overlap_years, cfg.correlation_method, [cid], {**columns, **own}
+            )
+            nbrs = neighbors_for(cid, wide, all_ids, corr_cache)
+            if not nbrs:
+                return None
+            q = compute_q_series(wide[cid], build_reference_series(wide, nbrs, cfg.mode), cfg.mode)
+            if not _can_test(q):
+                return None
+            return q, [t.detect_past_edges(q, years) for t in _tests]
+
+        def _found_year(tr_list: list[TestResult]) -> int | None:
+            return _resolve_break(tr_list) if _meets_consensus(tr_list) else None
+
+        def _weakness(q: pl.Series) -> Any:  # noqa: ANN401
+            """Sort key of the evidence for any break in q."""
+            best = strongest([t.detect(q, years) for t in _tests], cfg.rank_by)
+            return strength(best) if cfg.rank_by == "p_value" else best.relative_signal
+
+        if cfg.final_check:
+            if _pbar is not None:
+                _pbar.set_description("final check")
+            final_check(states, cfg.mode, check_frame, retest, _found_year, _weakness)
 
         _advance(7, "done")
         if _pbar is not None:

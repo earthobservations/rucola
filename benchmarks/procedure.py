@@ -9,6 +9,13 @@ for the measures.  Run from the repository root with::
 
 Seeded; the default of 60 networks per setting takes under a minute with 4
 processes.  ``--networks 200`` gives steadier numbers.
+
+``--final-check`` compares SNHT with and without ``RunConfig(final_check=True)``
+instead; ``--stations 5`` does either with smaller networks.  The figures in the
+algorithm guide are from::
+
+    uv run python -m benchmarks.procedure --final-check --networks 600
+    uv run python -m benchmarks.procedure --final-check --networks 600 --stations 5
 """
 
 from __future__ import annotations
@@ -17,7 +24,8 @@ import argparse
 import multiprocessing
 import os
 from concurrent.futures import ProcessPoolExecutor
-from itertools import repeat
+from dataclasses import replace
+from functools import partial
 
 import rucola
 from benchmarks.scoring import WINDOW, Score, evaluate
@@ -41,10 +49,15 @@ TESTS = {
 CONSENSUS = ("any", "majority", "unanimous")
 
 
-def evaluate_network(index: int, mode: Mode, scenario: str) -> dict[str, Score]:
-    """Score every test and consensus rule on one network."""
-    network = make_network(f"{SEED}/{scenario}/{index}", mode, SCENARIOS[scenario])
+def evaluate_network(index: int, mode: Mode, scenario: str, stations: int, *, final_check: bool) -> dict[str, Score]:
+    """Score every test and consensus rule, or the final check, on one network."""
+    network = make_network(f"{SEED}/{scenario}/{index}", mode, replace(SCENARIOS[scenario], n_stations=stations))
     default = {"": rucola.NormalizationConfig()}
+    if final_check:
+        return {
+            name: evaluate(network, rucola.RunConfig(mode=mode, final_check=check), default)[""]
+            for name, check in (("snht", False), ("snht, final check", True))
+        }
     scores = {
         name: evaluate(network, rucola.RunConfig(mode=mode, tests=[test()]), default)[""]
         for name, test in TESTS.items()
@@ -96,6 +109,8 @@ def main() -> None:
     parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1), help="processes (default: 4)")
     parser.add_argument("--mode", choices=MODES, action="append", help="only this mode (repeatable)")
     parser.add_argument("--scenario", choices=list(SCENARIOS), action="append", help="only this scenario (repeatable)")
+    parser.add_argument("--stations", type=int, default=NetworkConfig().n_stations, help="per network (default: 10)")
+    parser.add_argument("--final-check", action="store_true", help="only SNHT, with and without the final check")
     args = parser.parse_args()
 
     print(
@@ -114,7 +129,14 @@ def main() -> None:
     with ProcessPoolExecutor(max_workers=args.jobs, mp_context=context) as pool:
         for scenario in args.scenario or SCENARIOS:
             for mode in args.mode or MODES:
-                results = pool.map(evaluate_network, range(args.networks), repeat(mode), repeat(scenario))
+                evaluate_one = partial(
+                    evaluate_network,
+                    mode=mode,
+                    scenario=scenario,
+                    stations=args.stations,
+                    final_check=args.final_check,
+                )
+                results = pool.map(evaluate_one, range(args.networks))
                 totals: dict[str, Score] = {}
                 for scores in results:
                     for name, s in scores.items():
@@ -122,7 +144,7 @@ def main() -> None:
                 config = SCENARIOS[scenario]
                 shifts = f"{CLIMATES[mode].shift} {'(log ratio)' if mode == 'ratio' else 'degC'}"
                 print(
-                    f"\n== {mode}, {scenario}: {args.networks} networks of {config.n_stations} stations, "
+                    f"\n== {mode}, {scenario}: {args.networks} networks of {args.stations} stations, "
                     f"{config.n_years} years" + (f", shifts {shifts}" if config.share_broken else "")
                 )
                 print_table(totals, mode)
