@@ -8,6 +8,10 @@ were corrected (the old ones were too high, so SNHT, the default test, missed br
 neighbors whose records start, end or have gaps create far fewer false breaks, the
 steps now follow González-Rouco et al. (2001) in which series are corrected, and
 outliers in the first or last years no longer hide most breaks.
+
+Only the years up to _LAST_YEAR, and stations with values in them, are used: DWD adds a
+year and new stations every January, and one more year is enough to move breaks. To use
+later years, raise it and lock new values.
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ if TYPE_CHECKING:
 
 _SQL = "region = 'Sachsen'"
 _MIN_BREAK_YEAR = 1800
+_LAST_YEAR = 2025
 _GROUP_TOLERANCE = 5
 _CORRECTION_TOLERANCE = 10
 
@@ -96,7 +101,6 @@ def _run_scenario(scenario: _Scenario) -> None:
     station_result = req.filter_by_sql(_SQL)
 
     stations = station_result.df.select("station_id", "latitude", "longitude")
-    assert len(stations) == scenario.n_stations, f"Expected {scenario.n_stations} stations, got {len(stations)}"
 
     frames = [
         r.df.select(
@@ -108,7 +112,9 @@ def _run_scenario(scenario: _Scenario) -> None:
         for r in station_result.values().query()
     ]
     assert frames, "No value frames returned from wetterdienst"
-    values = pl.concat(frames).sort("station_id", "date")
+    values = pl.concat(frames).filter(pl.col("date").dt.year() <= _LAST_YEAR).sort("station_id", "date")
+    stations = stations.join(values, on="station_id", how="semi")  # new stations have later values only
+    assert len(stations) == scenario.n_stations, f"Expected {scenario.n_stations} stations, got {len(stations)}"
 
     r = rucola.Rucola.from_polars(values, stations, parameter=scenario.wd_parameter[2])
     result = r.run(rucola.RunConfig(mode=scenario.mode))
